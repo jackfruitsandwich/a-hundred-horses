@@ -4,7 +4,7 @@
 # ///
 """paint.py: one of your pictures, painted again with 31,416 brushstrokes.
 
-    modal run paint.py --picture mine.jpg        on an H100 that is yours for a few minutes
+    gpu run --gpu T4 -- python paint.py mine.jpg      on one of Google's GPUs, by way of Jack's Mac
     uv run paint.py mine.jpg                     on whatever you have (CUDA, Apple silicon, or patience)
 
 You get mine.html. Open it: your picture arrives out of noise, every stroke along a straight line.
@@ -128,8 +128,9 @@ yours(document.querySelector('canvas'), '%(strokes)s', %(asp).6f, %(scale).6f);
 
 
 def save(picture, result):
-    strokes, asp, scale = result; out = os.path.splitext(os.path.basename(picture))[0]
-    open(out + ".html", "w").write(PAGE % dict(title=out, site=SITE, strokes=base64.b64encode(strokes).decode(), asp=asp, scale=scale)); print(f"\n  open {out}.html")
+    strokes, asp, scale = result; out = os.path.splitext(os.path.basename(picture))[0]; back = os.environ.get("GPU_OUT")   # on a borrowed GPU: the folder that travels home
+    if back: os.makedirs(back, exist_ok=True)
+    open(os.path.join(back or "", out + ".html"), "w").write(PAGE % dict(title=out, site=SITE, strokes=base64.b64encode(strokes).decode(), asp=asp, scale=scale)); print(f"\n  {out}.html is on its way home" if back else f"\n  open {out}.html")
 
 
 try:

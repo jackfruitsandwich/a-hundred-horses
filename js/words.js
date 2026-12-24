@@ -30,9 +30,8 @@ export const LINES = [
 export const LETTER = {
   lines: [
     'merry christmas {name}',
-    'youre finishing your math phd, you want to go into ai, and youre an artist.',
-    'i think youd benefit greatly from access to this much of this kind of gpu.',
-    'bring your laptop, well set it up',
+    'i hope these gpu hours help you change the world, one forward or backward pass at a time.',
+    'precisely: in a month you can use ~55 hours of googles H100, or ~76 hours of A100, or ~757 hours of T4.',
   ],
   sign: 'jack',
 };

@@ -86,12 +86,13 @@
 
     <section class="ride" id="ride">
       <h3>The first ride</h3>
-      <p>No notebooks. An account at <a href="https://modal.com" rel="noreferrer">modal.com</a> comes with $30 of computing a month, which is six or seven hours of an H100. It wants a card on file before it lends you one; set the workspace budget to $30 and the card is never charged. Then, in your own terminal:</p>
-      <pre>uv tool install modal
-modal setup</pre>
-      <pre>curl -O https://jackfruitsandwich.github.io/a-hundred-horses/paint.py
-modal run paint.py --picture yours.jpg</pre>
-      <p>Give it one of your own paintings. It borrows an H100 for a few minutes, lets 31,416 strokes walk downhill until together they look like your picture, and hands you back a page that opens the way this evening did, out of noise. The program is <a href="paint.py">a hundred and fifty lines</a>, and the gradient in it is one you already know.</p>
+      <p>No notebooks, no accounts. A Mac at Jack’s place stays awake and keeps the door to Google’s GPUs open. Jack sends you one line; paste it into your terminal, once, and you have a command called <code>gpu</code>. Then make a folder and fetch the first program:</p>
+      <pre>mkdir horses &amp;&amp; cd horses
+curl -O https://jackfruitsandwich.github.io/a-hundred-horses/paint.py</pre>
+      <p>Put one of your own paintings in that folder and send it off:</p>
+      <pre>gpu run --gpu T4 -- python paint.py yours.jpg</pre>
+      <p>It borrows a T4 for a few minutes, lets 31,416 strokes walk downhill until together they look like your picture, and hands you back a page that opens the way this evening did, out of noise. The program is <a href="paint.py">a hundred and fifty lines</a>, and the gradient in it is one you already know.</p>
+      <p>After that the command is yours for anything. <code>gpu run -- python train.py</code> sends the folder you are in, shows you the output as it comes, and brings back whatever the job writes to <code>out/</code>. <code>--gpu H100</code> and <code>--gpu A100</code> ask for the great ones; Google lends those only when one is free, so a no is normal, and the T4 rarely says no. <code>gpu help</code> has the rest.</p>
     </section>
 
     <footer>
