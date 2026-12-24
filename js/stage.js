@@ -140,12 +140,12 @@ function speak(id, t) { let said = ''; for (const e of lineEls) { const on = e.l
 const follows = { white: 'walk1', walk1: 'blue', blue: 'walk2', walk2: 'green', green: 'walk3', walk3: 'red', red: 'walk4', walk4: 'yellow', yellow: 'gate' };
 function ask(id) { const g = SEG[id]; if (!g) return; E.load(g.a); if (g.b != null) E.load(g.b); S.prefetch(id).catch(() => {}); }
 async function begin() {
-  if (mode !== 'door' || running) return; running = true; root.classList.add('playing'); root.classList.remove('door'); await S.unlock(); S.prefetch('violin'); S.prefetch('white'); ask('walk1');
+  if (mode !== 'door' || running) return; running = true; root.classList.add('playing'); root.classList.remove('door'); await S.unlock(); if (params.has('mute')) S.mute(true); S.prefetch('violin'); S.prefetch('white'); ask('walk1');
   spellOut();
   await Promise.all([S.prefetch('violin'), S.prefetch('white'), E.load(0)]).catch(() => {}); plan = S.violin(shown || '', { at: S.now + 1.1 }); planAt = plan.at; mode = 'name'; const v = await S.play('white', { at: plan.at + plan.end + .9 }); wake();
 }
 async function go(id, from = 0) {                                            // jump to any part of the evening
-  await S.unlock(); running = true; root.classList.add('playing'); root.classList.remove('door', 'after', 'ended'); $('#letter').classList.remove('on'); scrollTo({ top: 0, behavior: 'smooth' }); S.stop(.5); plan = null; asked = {}; const g = SEG[id]; await Promise.all([E.load(g.a), g.b != null ? E.load(g.b) : 0, S.prefetch(id)]); await S.play(id, { at: S.now + .6, offset: from }); mode = 'show'; seg = id; segT = 0; lineEls.forEach(e => { e.on = false; e.el.classList.remove('on'); }); wake(); if (follows[id]) ask(follows[id]);
+  await S.unlock(); if (params.has('mute')) S.mute(true); running = true; root.classList.add('playing'); root.classList.remove('door', 'after', 'ended'); $('#letter').classList.remove('on'); scrollTo({ top: 0, behavior: 'smooth' }); S.stop(.5); plan = null; asked = {}; const g = SEG[id]; await Promise.all([E.load(g.a), g.b != null ? E.load(g.b) : 0, S.prefetch(id)]); await S.play(id, { at: S.now + .6, offset: from }); mode = 'show'; seg = id; segT = 0; lineEls.forEach(e => { e.on = false; e.el.classList.remove('on'); }); wake(); if (follows[id]) ask(follows[id]);
 }
 function finish() { mode = 'after'; afterAt = S.clock; ended = false; root.classList.add('after'); try { localStorage.setItem('seen', '1'); } catch {} plan = S.violin(shown || '', { at: S.now + 9.5, pace: 1.12 }); }
 
