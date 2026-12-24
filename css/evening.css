@@ -23,10 +23,10 @@ html.ended #painting{touch-action:pan-y}
 
 /* words on the painting */
 #words{position:fixed;inset:0;pointer-events:none;z-index:2}.door #words{visibility:hidden}
-.line{position:absolute;margin:0;font:italic 400 clamp(1.5rem,4.8vh + .35vw,4rem)/1.08 var(--fell);text-wrap:balance}
-[data-orient=P] .line{font-size:clamp(1.3rem,3.35vh,2.6rem)}
+.line{position:absolute;margin:0;font:italic 400 clamp(1.5rem,calc(var(--h,100vh)*.048 + .35vw),4rem)/1.08 var(--fell);text-wrap:balance}
+[data-orient=P] .line{font-size:clamp(1.25rem,calc(var(--h,100vh)*.0335),2.6rem)}
 .line.left{text-align:left}.line.center{text-align:center}
-.line.big,[data-orient=P] .line.big{font-size:clamp(2.8rem,9vh,6.4rem)}
+.line.big,[data-orient=P] .line.big{font-size:clamp(2.8rem,calc(var(--h,100vh)*.09),6.4rem)}
 .line span{display:inline-block;opacity:0;transform:translateY(.22em) rotate(1.2deg);filter:blur(5px);transition:opacity .9s ease,transform 1.1s cubic-bezier(.2,.8,.3,1),filter .9s}
 .line.on span{opacity:1;transform:none;filter:none}.line:not(.on) span{transition-delay:0s!important;transition-duration:.8s}
 .line.dark{color:#22264f;text-shadow:0 0 .6em rgba(255,250,235,.75),0 0 .2em rgba(255,250,235,.5)}.line.chalk{color:var(--chalk);text-shadow:0 0 .7em rgba(6,10,40,.6),0 .03em .12em rgba(6,10,40,.5)}
@@ -47,10 +47,10 @@ html.ended #painting{touch-action:pan-y}
 #wake{position:fixed;inset:0;z-index:5;display:none;color:var(--chalk);font:italic 1.6rem var(--fell);background:rgba(10,8,24,.45)}.asleep #wake{display:block}
 
 /* the note */
-#letter{position:fixed;z-index:2;color:#f5ead0;font:400 clamp(1.9rem,5.3vh,3.7rem)/1.0 var(--hand);opacity:0;transition:opacity 2.4s;pointer-events:none;right:max(4vw,calc(50vw - 72vh));width:min(46vh,38vw);top:50%;transform:translateY(-50%) rotate(-1.4deg)}
+#letter{position:fixed;z-index:2;color:#f5ead0;font:400 clamp(1.45rem,calc(var(--h,100vh)*.053),3.7rem)/1.0 var(--hand);opacity:0;transition:opacity 2.4s;pointer-events:none;right:max(4vw,calc(50vw - 72vh));width:min(46vh,38vw);top:50%;transform:translateY(-50%) rotate(-1.4deg)}
 #letter p{margin:0 0 .62em}#letter .sign{font-size:1.25em;text-align:right;margin:0}
 .after #letter.on{opacity:1}
-[data-orient=P] #letter{left:9vw;right:9vw;width:auto;top:auto;bottom:max(84px,9.5vh);transform:rotate(-1.2deg);font-size:clamp(1.3rem,3.35vh,2.6rem)}
+[data-orient=P] #letter{left:8vw;right:7vw;width:auto;top:auto;bottom:max(70px,calc(var(--h,100vh)*.09));transform:rotate(-1.2deg);font-size:clamp(1.2rem,calc(var(--h,100vh)*.0318),2.6rem)}
 [data-orient=P] #letter p{margin-bottom:.42em}[data-orient=P] #down{left:50%}
 #down{position:fixed;z-index:2;left:calc(50vw + min(48vh,29vw));bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:.45rem;align-items:center;color:#f5ead0;text-decoration:none;font-style:italic;font-size:1.1rem;opacity:0;pointer-events:none;transition:opacity 1.6s 1.8s;padding:10px}
 .ended #down{opacity:.92;pointer-events:auto}

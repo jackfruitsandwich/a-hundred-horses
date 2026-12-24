@@ -140,7 +140,8 @@ function speak(id, t) { let said = ''; for (const e of lineEls) { const on = e.l
 const follows = { white: 'walk1', walk1: 'blue', blue: 'walk2', walk2: 'green', green: 'walk3', walk3: 'red', red: 'walk4', walk4: 'yellow', yellow: 'gate' };
 function ask(id) { const g = SEG[id]; if (!g) return; E.load(g.a); if (g.b != null) E.load(g.b); S.prefetch(id).catch(() => {}); }
 async function begin() {
-  if (mode !== 'door' || running) return; running = true; root.classList.add('playing'); root.classList.remove('door'); await S.unlock(); if (params.has('mute')) S.mute(true); S.prefetch('violin'); S.prefetch('white'); ask('walk1');
+  if (mode !== 'door' || running) return; if (params.has('from')) { const [id, t] = params.get('from').split(','); if (SEG[id]) return go(id, +t || 0); }   // ?from=gate,100 starts later
+  running = true; root.classList.add('playing'); root.classList.remove('door'); await S.unlock(); if (params.has('mute')) S.mute(true); S.prefetch('violin'); S.prefetch('white'); ask('walk1');
   spellOut();
   await Promise.all([S.prefetch('violin'), S.prefetch('white'), E.load(0)]).catch(() => {}); plan = S.violin(shown || '', { at: S.now + 1.1 }); planAt = plan.at; mode = 'name'; const v = await S.play('white', { at: plan.at + plan.end + .9 }); wake();
 }
