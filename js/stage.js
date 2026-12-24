@@ -29,14 +29,14 @@ const CAM = {
     blue: [[0, -.04, -.10, 1.16], [.10, -.02, -.18, 1.42], [.42, .02, -.03, 1.08], [.62, .05, 0, 1.04], [.86, .34, .12, 1.42], [1, .62, .22, 2.6]], walk2: [[0, .62, .22, 2.6], [.45, .30, .14, 1.5], [1, .10, .08, 1.30]],
     green: [[0, .10, .08, 1.30], [.13, .02, .02, 1.12], [.30, 0, 0, 1.0], [.45, .06, .02, 1.05], [.66, .10, .02, 1.30], [.84, .04, .01, 1.12], [1, 0, 0, 1.0]], walk3: [[0, 0, 0, 1], [1, -.24, .10, 1.24]],
     red: [[0, -.24, .10, 1.24], [.22, -.16, -.03, 1.18], [.46, 0, 0, 1.04], [.75, 0, 0, 1.0], [1, 0, 0, 1.0]], walk4: [[0, 0, 0, 1], [1, -.34, -.16, 1.34]],
-    yellow: [[0, -.34, -.16, 1.34], [.12, -.36, -.17, 1.44], [.36, .10, -.12, 1.22], [.59, .02, -.02, 1.06], [1, 0, 0, 1.0]], gate: [[0, 0, 0, 1.0], [.10, 0, 0, 1.25], [.136, 0, 0, 1.75], [.27, 0, 0, 1.42], [.42, 0, 0, 1.18], [.62, 0, 0, 1.08], [.93, 0, 0, 1.0], [1, 0, 0, 1.0]], after: [[0, 0, 0, 1.0]],
+    yellow: [[0, -.34, -.16, 1.34], [.10, -.36, -.17, 1.44], [.215, .02, -.14, 1.66], [.30, .08, -.14, 1.56], [.40, .03, -.02, 1.07], [1, 0, 0, 1.0]], gate: [[0, 0, 0, 1.0], [.10, 0, 0, 1.25], [.136, 0, 0, 1.75], [.27, 0, 0, 1.42], [.42, 0, 0, 1.18], [.62, 0, 0, 1.08], [.93, 0, 0, 1.0], [1, 0, 0, 1.0]], after: [[0, 0, 0, 1.0]],
   },
   P: {
     door: [[0, 0, 0, 1.02]], white: [[0, 0, 0, 1.02], [.17, -.06, .20, 1.52], [.36, -.05, .19, 1.44], [.72, 0, .05, 1.12], [1, 0, 0, 1.02]], walk1: [[0, 0, 0, 1.02], [1, -.03, -.12, 1.25]],
     blue: [[0, -.03, -.12, 1.25], [.10, -.02, -.17, 1.55], [.42, 0, -.02, 1.08], [.62, 0, 0, 1.02], [.86, .10, .14, 1.45], [1, .22, .25, 2.7]], walk2: [[0, .22, .25, 2.7], [.45, .10, .18, 1.55], [1, .04, .13, 1.35]],
     green: [[0, .04, .13, 1.35], [.13, .01, .08, 1.18], [.30, 0, 0, 1.0], [.45, .02, .05, 1.06], [.66, .02, .10, 1.36], [.84, .01, .05, 1.14], [1, 0, 0, 1.0]], walk3: [[0, 0, 0, 1], [1, -.08, .12, 1.28]],
     red: [[0, -.08, .12, 1.28], [.22, -.03, -.04, 1.22], [.46, 0, 0, 1.05], [.75, 0, 0, 1.0], [1, 0, 0, 1.0]], walk4: [[0, 0, 0, 1], [1, -.03, .11, 1.25]],
-    yellow: [[0, -.03, .11, 1.25], [.14, -.03, .115, 1.30], [.33, -.02, .07, 1.20], [.46, .04, -.10, 1.22], [.59, 0, -.03, 1.06], [1, 0, 0, 1.0]], gate: [[0, 0, 0, 1.0], [.10, 0, -.06, 1.35], [.136, 0, -.09, 2.0], [.27, 0, -.09, 1.55], [.42, 0, -.06, 1.25], [.62, 0, -.03, 1.1], [.93, 0, 0, 1.0], [1, 0, 0, 1.0]], after: [[0, 0, 0, 1.0]],
+    yellow: [[0, -.03, .11, 1.25], [.10, -.03, .115, 1.30], [.215, -.01, -.11, 1.56], [.30, 0, -.12, 1.48], [.40, 0, -.02, 1.05], [1, 0, 0, 1.0]], gate: [[0, 0, 0, 1.0], [.10, 0, -.06, 1.35], [.136, 0, -.09, 2.0], [.27, 0, -.09, 1.55], [.42, 0, -.06, 1.25], [.62, 0, -.03, 1.1], [.93, 0, 0, 1.0], [1, 0, 0, 1.0]], after: [[0, 0, 0, 1.0]],
   },
 };
 const WIND = { door: [.012, .030], white: [.014, .026], walk1: [.02, .04], blue: [-.010, .040], walk2: [-.01, .02], green: [.006, -.010], walk3: [.01, -.03], red: [.016, -.045], walk4: [-.05, -.02], yellow: [-.22, .03], gate: [.008, .018], after: [.006, .014] };
@@ -45,10 +45,12 @@ const key = (list, u) => { let i = 0; while (i < list.length - 2 && u > list[i +
 const marksOf = id => S.score.cues[id].marks;
 
 // ------------------------------------------------------------------ the great wheel
+// calm at first, a step for every chord; from the great run on it winds up faster and faster, and on the last chord it stops dead, upright, and rocks once like anything heavy
+const FAST = 17, WIND_UP = 2.2, rate = t => { const m = marksOf('gate'); return t >= m.last || t < m.run ? 0 : Math.pow((t - m.run) / (m.last - m.run), WIND_UP); };
+function calmTurn(t) { const m = marksOf('gate'); let a = -.10 + .012 * min(t, 15); for (const c of m.chords) a += 3.2 * D * ease((t - c) / .7); return a + .075 * max(0, min(t, m.run) - m.bells); }
 function wheel(t) {
-  const m = marksOf('gate'); let a = -.10 + .012 * min(t, 15); const step = (x, w, d) => w * ease((t - x) / d);
-  for (const c of m.chords) a += step(c, 3.2 * D, .7); a += .075 * max(0, min(t, m.run) - m.bells) + (t > m.run ? .16 * (min(t, m.grave) - m.run) : 0);
-  for (const c of m.graveChords) a += step(c, 9 * D, 1.6); a += .022 * max(0, t - m.last); return a;
+  const m = marksOf('gate'); if (t < m.run) return calmTurn(t); const d = m.last - m.run, a0 = calmTurn(m.run), w0 = .075 * d, n = WIND_UP + 1, whole = Math.ceil((a0 + w0 + FAST * d / n) / (2 * PI)) * 2 * PI, x = t - m.last;
+  return x >= 0 ? whole + .20 * exp(-4 * x) * sin(12 * x) : a0 + .075 * (t - m.run) + (whole - a0 - w0) * Math.pow((t - m.run) / d, n);
 }
 const petals = new Float32Array(5);
 function lightPetals(t) {
@@ -90,14 +92,17 @@ function placeMoth(rig, size) { const f = .30 + .70 * abs(cos(moth.flap)), c = c
 const F = { layersA: null, layersB: null, snow: { wind: [0, 0], color: null, size: .004 }, source: [0, 0], light: { x: 0, y: 0, z: .2, color: [1, .9, .7], power: 1 }, camera: cam };
 function pose(k, id, t, own, loud) {
   const rig = rigs[k], s = SC[ACT[k]]; rig.reset(); const c = { t, T, S: s, loud: own ? loud : 0 };
-  if (k === 4) { const b = s.beats; c.beat = b ? barsAt(s.bars || b, t) + (own ? 0 : 0) : t * .9; }
-  if (k === 5) { const va = innerWidth / innerHeight, asp = E.aspect, see = orient === 'L' ? (va > asp ? asp / va : 1) / .985 : (va > asp ? asp : va) / .565; c.s = min(1, see); c.turn = id === 'after' ? wheel(s.dur) + .022 * t : wheel(t); c.petal = lightPetals(id === 'after' ? s.dur : t); if (id === 'after') { petals.forEach((v, i) => petals[i] = mix(v, .58, smooth(0, 5, t))); rollAside(t, c); } hub[0] = PLACE[orient].hub[0] + (c.dx || 0); hub[1] = PLACE[orient].hub[1] + (c.dy || 0); }
+  if (k === 4) { c.out = s.herd?.out; c.back = s.herd?.back; c.leapBar = s.bars ? barsAt(s.bars, s.marks.leap) : 1e9; const b = s.beats; c.beat = b ? barsAt(s.bars || b, t) + (own ? 0 : 0) : t * .9; }
+  if (k === 5) { const va = innerWidth / innerHeight, asp = E.aspect, see = orient === 'L' ? (va > asp ? asp / va : 1) / .985 : (va > asp ? asp : va) / .565; c.s = min(1, see); c.turn = id === 'after' ? wheel(s.dur) : wheel(t); if (id === 'after') { c.step = T * 1.1; c.dance = .30; c.hit = 0; } else { c.step = count(s.danceList, t, .34); c.dance = smooth(marksOf('gate').ff - .2, marksOf('gate').ff + .4, t) * (.72 + .5 * loud); c.hit = hit(s.on, t, .2); } c.petal = lightPetals(id === 'after' ? s.dur : t); if (id === 'after') { petals.forEach((v, i) => petals[i] = mix(v, .58, smooth(0, 5, t))); rollAside(t, c); } hub[0] = PLACE[orient].hub[0] + (c.dx || 0); hub[1] = PLACE[orient].hub[1] + (c.dy || 0); }
   MOVES[k](rig, c); rig.layers[30].alpha = [1, 1, .45, .8, .8, .9][k]; placeMoth(rig, orient === 'L' ? .062 : .050); return rig;
 }
 // when all is said the wheel rolls to the side, a true roll, and leaves room for a note
 const hub = [0, 0]; function rollAside(t, c) { const k = ease((t - 2.2) / 4.8); if (orient === 'L') { const hv = min(.75, innerWidth / innerHeight / 2), d = clamp(hv - .485 * c.s, 0, .29); c.dx = -d * k; c.turn -= d * k / (.47 * c.s); } else { c.dy = -.105 * k; } c.s *= orient === 'L' ? 1 : 1 - .14 * k; }
 const barsAt = (b, t) => { if (!b.length) return t; if (t < b[0]) return (t - b[0]) / ((b[1] - b[0]) || 1); let l = 0, r = b.length; while (l < r) { const m = (l + r) >> 1; if (b[m] <= t) l = m + 1; else r = m; } const i = l - 1; const d = i + 1 < b.length ? b[i + 1] - b[i] : b[i] - b[i - 1]; return i + min(1, (t - b[i]) / d) + (i + 1 < b.length ? 0 : max(0, (t - b[i]) / d - 1) * .0); };
 
+// through the soft chords the frame holds still: the horse is writing her other name. On the great chord it bursts into the wheel
+const hitAt = (t, x, power) => { const age = t - x; return age >= 0 && age < .75 ? { x: hub[0], y: hub[1], age, power } : null; };
+function gateEye(t) { const m = marksOf('gate'), y = PLACE[orient].hub[1], q = [[0, 1], [m.ff - .75, 1], [m.ff + .5, 1.75], [m.bells, 1.42], [m.promenade, 1.18], [m.run, 1.08], [m.last, 1], [m.last + 9, 1]]; let i = 0; while (i < q.length - 2 && t > q[i + 1][0]) i++; const a = q[i], b = q[i + 1], f = clamp((t - a[0]) / (b[0] - a[0])), z = exp(mix(Math.log(a[1]), Math.log(b[1]), f * f * (3 - 2 * f))); return [0, y * clamp((z - 1) * 3), z]; }
 function draw(id, t, dt, A) {
   const cue = SC[id], dur = cue ? cue.dur : 1, g = SEG[id] || { a: 5 }, landed = cue && cue.marks.landed; let a = g.a, b = g.b ?? null; if (id === 'gate' && t > landed + .02) { a = 5; b = null; } if (id === 'after') { a = 5; b = null; }
   loudS += ((A.loud || 0) - loudS) * (1 - exp(-dt * 5)); flyMoth(id, t, dur, dt);
@@ -109,13 +114,16 @@ function draw(id, t, dt, A) {
   const P = PLACE[orient]; let src = hub; if (b !== null) src = [moth.x, moth.y]; else if (a === 0) src = ra.at('small'); else if (a === 1) src = P.violin; else if (a === 2) src = P.lamp; else if (a === 3) src = P.drum; else if (a === 4) src = ra.at('horse'); F.source[0] = src[0]; F.source[1] = src[1];
   aim(F.light, moth.x, moth.y, .20, [.55, 1, 1.05, 1, .75, 1.1][a] + .25 * loudS, dt);
   // the eye
-  const k = key(CAM[orient][id] || CAM[orient].after, clamp(t / dur)); let z = k[2] * (1 + (calm ? 0 : .010 * loudS)), x = k[0] + (calm ? 0 : .004 * sin(T * .23)), y = k[1] + (calm ? 0 : .004 * sin(T * .19 + 1));
+  const k = id === 'gate' ? gateEye(t) : key(CAM[orient][id] || CAM[orient].after, clamp(t / dur)); let z = k[2] * (1 + (calm ? 0 : .010 * loudS)), x = k[0] + (calm ? 0 : .004 * sin(T * .23)), y = k[1] + (calm ? 0 : .004 * sin(T * .19 + 1));
   if (id === 'gate' && b === null && !calm) z *= 1 + .012 * hit(cue.chordList, t, .5) + .02 * hit(cue.graveList, t, .7);
   const asp = E.aspect, va = innerWidth / innerHeight, hx = (va > asp ? asp : va) / 2 / z, hy = (va > asp ? asp / va : 1) / 2 / z; cam.x = clamp(x, -asp / 2 + hx, asp / 2 - hx); cam.y = clamp(y, -.5 + hy, .5 - hy); cam.zoom = z; cam.rot = 0;
   const dim = id === 'after' ? mix(.12, .30, smooth(0, 5, t)) : id === 'gate' ? .22 * smooth(2, 12, t) * (1 - smooth(cue.marks.ff - .1, cue.marks.ff + .7, t)) + .12 * smooth(cue.marks.last + 3, cue.marks.ring, t) : 0; F.dim = dim; F.vignette = a === 0 ? .34 : a === 5 ? .15 : .38;
-  F.persistence = 0; E.frame(F);
+  const m = id === 'gate' ? cue.marks : null, v = m ? rate(t) : 0; F.glyph = 0; F.shocks = null; if (id === 'yellow') { const l = SC.yellow.marks, p = PLACE[orient].horse, burst = (x, w) => { const age = t - x; return age >= 0 && age < .7 ? { x: p[0] * .3, y: p[1] * .6, age, power: w } : null; }; F.shocks = [burst(l.leap, .7), burst(l.phrases[l.phrases.length - 1], .8), burst(l.final, 1)].filter(Boolean); } F.persistence = v > .05 ? .80 * smooth(.05, .8, v) : 0;
+  if (m) { if (b !== null) { F.glyph = smooth(3.4, 7.6, t) * (1 - smooth(m.ff - .55, m.ff + .06, t)); F.glyphColor = HORSE; F.dim = .22 * smooth(2, 12, t) * (1 - F.glyph) * (1 - smooth(m.ff - .1, m.ff + .7, t)); } F.shocks = [hitAt(t, m.ff + .06, 1.2), hitAt(t, m.last, 1.5)].filter(Boolean); if (v && !calm) { cam.x += .010 * v * sin(t * 71); cam.y += .010 * v * cos(t * 63); } const x = t - m.last; if (x >= 0 && !calm) cam.zoom *= 1 + .10 * exp(-x / .16); }
+  E.frame(F);
 }
 const lamp = { x: 0, y: -.1, z: .3, p: .5 }; function aim(l, x, y, z, p, dt) { const k = 1 - exp(-dt * 4.5); lamp.x += (x - lamp.x) * k; lamp.y += (y - lamp.y) * k; lamp.z += (z - lamp.z) * k; lamp.p += (p - lamp.p) * k; l.x = lamp.x; l.y = lamp.y; l.z = lamp.z; l.power = lamp.p; }
+const HORSE = [1, .84, .16];
 const A = { energy: zero, progress: zero, loud: 0, letters: null };
 
 // ------------------------------------------------------------------ the door and the name
@@ -126,13 +134,13 @@ function drawDoor(t, dt = 1 / 60) {
   E.frame(dF);
 }
 function spell(t) { for (let i = 0; i < 24; i++) letters[i] = 0; const n = plan.length; plan.forEach((p, j) => { letters[p.i] = smooth(p.t - .28, p.t + .42, t) * (1 - smooth(plan.end + .2 + j * .07, plan.end + 1.7 + j * .07, t)); }); [...shown].forEach((c, i) => { if (!plan.some(p => p.i === i)) letters[i] = min(...[i - 1, i + 1].map(q => letters[q] ?? 1)); }); return letters; }
-const shown = NAME || '';
+const shown = NAME ? NAME[0].toUpperCase() + NAME.slice(1) : '';
 
 // ------------------------------------------------------------------ words on the painting
 function placeLines() { const asp = E.aspect, va = innerWidth / innerHeight, s = va > asp ? innerWidth / asp : innerHeight, w = innerWidth, h = innerHeight, m = max(18, w * .035);
   for (const e of lineEls) { const [x, y, wd, al] = e.l[orient], n = e.el; let px = w / 2 + x * s, pw = min(wd * s, w - 2 * m); n.className = 'line on-' + e.l.cue + ' ' + e.l.ink + (e.l.big ? ' big' : '') + ' ' + al + (e.on ? ' on' : '');
     if (al === 'center') px = (w - pw) / 2; px = clamp(px, m, max(m, w - m - pw)); n.style.left = px + 'px'; n.style.width = pw + 'px'; n.style.top = clamp(h / 2 + y * s, h * .05, h * .90) + 'px'; } }
-function buildLines() { const box = $('#words'); box.textContent = ''; lineEls = LINES.map(l => { const el = document.createElement('p'); let i = 0; l.text.split('\n').forEach((row, r) => { if (r) el.append(document.createElement('br')); for (const w of row.split(' ')) { const s = document.createElement('span'); s.textContent = w; s.style.transitionDelay = i++ * 85 + 'ms'; el.append(s, ' '); } }); box.append(el); return { l, el, on: false }; }); placeLines(); }
+function buildLines() { const box = $('#words'); box.textContent = ''; lineEls = LINES.map(l => { const el = document.createElement('p'); el.className = 'line'; let i = 0; l.text.split('\n').forEach((row, r) => { if (r) el.append(document.createElement('br')); for (const w of row.split(' ')) { const s = document.createElement('span'); s.textContent = w; s.style.transitionDelay = i++ * 85 + 'ms'; el.append(s, ' '); } }); box.append(el); return { l, el, on: false }; }); placeLines(); }
 const when = (v, id) => { if (typeof v === 'number') return v; const m = /^(\w+)([+-][\d.]+)?$/.exec(v), k = SC[id].marks[m[1]]; return (Array.isArray(k) ? k[0] : k ?? SC[id].dur) + (+m[2] || 0); };
 function speak(id, t) { let said = ''; for (const e of lineEls) { const on = e.l.cue === id && t >= (id === 'after' ? e.l.t[0] : when(e.l.t[0], id)) && t < (id === 'after' ? e.l.t[1] : when(e.l.t[1], id)); if (on !== e.on) { e.on = on; e.el.classList.toggle('on', on); if (on) $('#spoken').textContent = e.l.text.replace(/\n/g, ' '); } } }
 
@@ -187,11 +195,11 @@ async function turn(o) {
 }
 const spellOut = () => E.setName(shown || 'Chagall', 'Caveat', orient === 'L' ? { x: 0, y: 0, w: 1.05, h: .30 } : { x: 0, y: -.04, w: .46, h: .22 });
 async function open() {
-  root.classList.add('door'); const c = $('#painting'); fit(); orient = root.dataset.orient = facing(); S = new Sound({ base: BASE }); const say = LETTER.lines.map(t => { const p = document.createElement('p'); p.textContent = t; return p; }), sg = document.createElement('p'); sg.className = 'sign'; sg.textContent = LETTER.sign; $('#letter').append(...say, sg);
+  root.classList.add('door'); const c = $('#painting'); fit(); orient = root.dataset.orient = facing(); S = new Sound({ base: BASE }); const say = LETTER.lines.map(t => { const p = document.createElement('p'); p.textContent = t.replace('{name}', NAME.toLowerCase()).trim(); return p; }), sg = document.createElement('p'); sg.className = 'sign'; sg.textContent = LETTER.sign; $('#letter').append(...say, sg);
   const [m, , eng] = await Promise.all([fetch(BASE + 'data/scenes.json').then(r => r.json()), S.load(), Engine.create(c, { base: BASE, orient }).catch(e => (console.warn(e), null)), document.fonts.load('700 60px Caveat', shown || 'Chagall').catch(() => {})]); meta = m; E = eng;
   if (!E) { root.classList.add('still'); $('#door p').textContent = 'This browser cannot paint. Please open the link in a newer Safari, Chrome or Firefox.'; return; }
-  rigs = ACT.map((_, k) => new Rig(m.scenes[k][orient], orient)); for (const [id, q] of Object.entries(S.score.cues)) { const r = SC[id] = readScore(q); r.beats = r.marks.beats; r.bars = r.marks.bars; } const g = SC.gate; g.chordList = g.marks.chords.map(t => ({ t, vel: 90 })); g.graveList = g.marks.graveChords.map(t => ({ t, vel: 90 })); g.beats = null;
-  await E.load(0); if (!params.has('still')) { const r = rigs[0]; r.reset(); await E.calibrate({ ...dF, time: 0, layersA: r.layers }).catch(() => {}); } buildLines(); hands(c); let wide = innerWidth; addEventListener('resize', () => { if (root.classList.contains('ended') && innerWidth === wide) return; wide = innerWidth; fit(); E.resize(); const o = facing(); if (o !== orient) turn(o); placeLines(); });
+  rigs = ACT.map((_, k) => new Rig(m.scenes[k][orient], orient)); for (const [id, q] of Object.entries(S.score.cues)) { const r = SC[id] = readScore(q); r.beats = r.marks.beats; r.bars = r.marks.bars; if (id === 'yellow') { const m = r.marks, first = r.bars.findIndex(b => b > m.phrases[1] + 4), order = [2, 3, 1, 0, 4, 5, 6, 7], back = m.phrases[m.phrases.length - 1] - .12; r.herd = { out: [], back: [] }; order.forEach((h, j) => { r.herd.out[h] = r.bars[first + j]; r.herd.back[h] = back + j * .26; }); } } const g = SC.gate; g.chordList = g.marks.chords.map(t => ({ t, vel: 90 })); g.graveList = g.marks.graveChords.map(t => ({ t, vel: 90 })); g.beats = null; g.danceList = []; for (const o of g.on) if (o.t - (g.danceList[g.danceList.length - 1]?.t ?? -9) > .40) g.danceList.push(o);
+  await E.load(0); await document.fonts.load('700 200px Caveat', 'H100').catch(() => {}); E.setGlyphs([null, null, null, null, 'H100'], 'Caveat'); if (!params.has('still')) { const r = rigs[0]; r.reset(); await E.calibrate({ ...dF, time: 0, layersA: r.layers }).catch(() => {}); } buildLines(); hands(c); let wide = innerWidth; addEventListener('resize', () => { if (root.classList.contains('ended') && innerWidth === wide) return; wide = innerWidth; fit(); E.resize(); const o = facing(); if (o !== orient) turn(o); placeLines(); });
   $('#begin').addEventListener('click', begin); $('#pause').addEventListener('click', toggle); $('#mute').addEventListener('click', sound); document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go))); S.onstate = s => root.classList.toggle('asleep', s !== 'running' && !S.paused && mode !== 'door'); try { if (localStorage.getItem('seen') || hash === 'programme') root.classList.add('seen'); } catch {}
   root.classList.add('ready'); S.prefetch('violin').catch(() => {}); S.prefetch('white').catch(() => {}); if (!params.has('still')) requestAnimationFrame(frame); window.__ready = true;
 }

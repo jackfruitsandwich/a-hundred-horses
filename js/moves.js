@@ -57,6 +57,8 @@ export const count = (list, t, over = .3) => { const i = find(list, t); return i
 export const flow = (S, t) => { let l = 0, r = S.N.length; while (l < r) { const m = (l + r) >> 1; if (S.N[m][0] <= t) l = m + 1; else r = m; } if (!l) return 0; const a = S.N[l - 1][0], b = l < S.N.length ? S.N[l][0] : a + 1; return S.cum[l - 1] + (l < S.N.length ? (S.cum[l] - S.cum[l - 1]) * clamp((t - a) / max(b - a, .01)) : 0); };
 
 // c = { t: seconds into the cue, T: wall seconds, S: readScore(cue) or null, loud: 0..1 smoothed, on: 0..1 how present this picture is, calm: reduced motion }
+// where the small horses run while they are out
+const SKY = { L: [[.05, .10], [.32, .05], [.66, .03], [.52, .20], [.25, .25], [-.03, .29], [-.27, .10], [-.09, -.36]], P: [[.20, -.11], [.185, .055], [-.20, -.40], [-.215, -.255], [.205, .325], [-.005, .365], [-.215, .05], [.10, .40]] };
 export const MOVES = [
   // 0 · white · Debussy: every footstep figure in the left hand is a step
   (r, c) => {
@@ -118,20 +120,33 @@ export const MOVES = [
   (r, c) => {
     const { t, T, S, loud } = c, L = r.L, beat = S ? c.beat : T * .8, ph = beat * TAU, leap = S ? smooth((S.marks.leap ?? 40) - .15, (S.marks.leap ?? 40) + 1.6, t) : 0, up0 = S ? smooth(S.marks.leap - .1, S.marks.leap + .55, t) * (1 - smooth(S.marks.leap + .6, S.marks.leap + 2.6, t)) : 0, g = .55 + .6 * loud + .38 * leap + .9 * up0, up = L ? 0 : 1, bells = S ? smooth((S.marks.bells ?? 8) - .2, (S.marks.bells ?? 8) + .6, t) : .3;
     const dir = L ? [1, 0] : [.45, -.89], sur = .018 * sin(ph), rise = -.014 * cos(ph * 1);
-    const air = L ? about(-.45, .1, -5.5 * D * up0, .95, .95, .012 * leap, .034 - .012 * up0) : about(-.2, .3, -4 * D * up0, 1, 1, 0, -.010 * up0);                                  // the pair rides a little lower on the wide picture, so the town shows
+    const again = leap ? clamp((((beat - c.leapBar) % 4) + 4) % 4 / 1.3) : 0, jump = leap && beat > c.leapBar + 3 ? 4 * again * (1 - again) : 0, tilt = up0 + .75 * jump * cos(PI * again);
+    const air = L ? about(-.45, .1, -5.5 * D * tilt, .95, .95, .012 * leap, .034 - .012 * up0 - .034 * jump) : about(-.2, .3, -4 * D * tilt, 1, 1, 0, -.010 * up0 - .026 * jump);                                  // the pair rides a little lower on the wide picture, so the town shows
     r.set('horse', { in: air, rot: 1.7 * D * g * sin(ph + .5), dx: dir[0] * sur - dir[1] * rise * 0, dy: dir[1] * sur + (L ? rise : rise * .5) });
     r.set('horseHead', { rot: 3.4 * D * g * sin(ph + 1.5) }); r.set('mane', { rot: 1.5 * D * sin(ph) }); r.wave('mane', L ? PI / 2 : .5, .013 * (L ? 1 : .7), 15, 6.5);
     r.set('foreHigh', { rot: 9 * D * g * sin(ph + 2.2) }); r.set('foreLow', { rot: 10 * D * g * sin(ph + 1.3) }); r.set('hind', { rot: 7 * D * g * sin(ph + 4.0) }); r.set('tail', { rot: 5 * D * sin(ph * .5 + 1) }); r.wave('tail', L ? PI / 2 : .4, .012 * (L ? 1 : .7), 17, 6);
     const hp = r.layers[r.id('horse')].m; const run = 1 + 1.9 * leap; r.set('herd', { in: hp, dx: (L ? .012 : .007) * run * sin(ph), dy: (L ? -.006 : -.011) * run * abs(sin(ph)) }); r.wave('herd', L ? PI / 2 : .4, .006, 30, 9);
+    // a hundred horses: at the second phrase the small ones jump out of her, one to a bar, and run beside her through the sky; near the end they all run back in
+    for (let i = 0; i < 8; i++) {
+      const n = r.names['colt' + (i + 1)]; if (!n) break; const q = S && c.out ? smooth(0, 1.7, t - c.out[i]) * (1 - smooth(0, 1.3, t - c.back[i])) : 0, [sx, sy] = (L ? SKY.L : SKY.P)[i], [px, py] = n.pivot, k = ph + i * .8, fly = 4 * q * (1 - q), hop = S ? smooth(0, .5, t - S.marks.leap - i * .12) * (1 - smooth(.5, 1.5, t - S.marks.leap - i * .12)) : 0;
+      const x = (sx - px) + (L ? .030 : .014) * sin(T * .55 + i * 2.1) + (L ? .06 : .02) * leap, y = (sy - py) + (L ? .016 : .012) * sin(T * .8 + i * 1.3), z = 1 + (L ? .55 : .36) * q, lift = (L ? .10 : .06) * (fly * (sy > py ? .55 : 1) + hop) * (q > 0);
+      r.set('colt' + (i + 1), { in: hp.map((v, j) => mix(v, j === 0 || j === 3 ? 1 : 0, q)), rot: (3 + 4 * q) * D * sin(k) - 16 * D * fly * cos(PI * q) - 12 * D * hop, sx: z, sy: z, dx: x * q + (L ? .010 : .006) * run * sin(k) * (1 - .4 * q), dy: y * q - lift - (L ? .008 : .010) * (1 + q) * abs(sin(k)) });
+    }
     r.set('sleigh', { in: air, rot: 2.4 * D * sin(ph - .9), dx: dir[0] * .010 * sin(ph - .8), dy: .010 * cos(ph - .9) + (L ? 0 : -.004 * sin(ph)) }); r.set('point', { rot: 3 * D * sin(T * 1.7) }); const hat = S ? smooth(S.dur * .62, S.dur * .66, t) * (1 - smooth(S.dur * .8, S.dur * .85, t)) : 0; r.set('hat', { rot: (2 * sin(T * 2.1) - 10 * hat) * D, dy: -.016 * hat });
     for (let i = 1; i <= 3; i++) r.set('bell' + i, { rot: (6 + 22 * bells) * D * sin(beat * TAU * 2 + i * 1.9) * (.4 + .6 * (S ? hit(S.on, t, .5) : .5)) });
     const re = r.id('reins'); if (re >= 0) { r.layers[re].m = hp; r.layers[re].parent = r.layers[r.id('sleigh')].m; r.wave('reins', PI / 2, .004, 14, 5); }
     const toss = S ? clamp((t - S.marks.leap) / 5.2) : 0, arc = 4 * toss * (1 - toss); r.set('bouquet', { rot: (T * 7 + 400 * ease(toss)) * D, dx: .02 * sin(T * .4), dy: .03 * sin(T * .31) - (L ? .10 : .13) * arc });   // thrown up at the leap, caught again r.set('town', { dx: -.004 * beat % 1 * 0 - .05 * sin(T * .05), dy: 0 });
   },
-  // 5 · all colours · The Great Gate: the wheel turns, each great chord lights a petal
+  // 5 · all colours · The Great Gate: the wheel turns, each great chord lights a petal, and everybody in it dances to the notes
   (r, c) => {
-    const { t, T, S, turn } = c; const P = ['petalWhite', 'petalBlue', 'petalGreen', 'petalRed', 'petalYellow'];
-    const at = { dx: c.dx || 0, dy: c.dy || 0, sx: c.s || 1, sy: c.s || 1 }, w = r.set('wheel', { rot: turn || 0, ...at }); for (let i = 0; i < 5; i++) { const n = r.names[P[i]]; if (!n) continue; const l = r.layers[n.id], b = c.petal ? c.petal[i] : 1, s = 1 + .012 * (b - .6); l.parent = w; l.m = mul(w, about(n.pivot[0], n.pivot[1], 0, s, s)); l.gain = b; }
-    r.set('lamp', { rot: 2 * D * sin(T * .8), dx: at.dx, dy: at.dy, sx: at.sx * (1 + .02 * sin(T * 3)), sy: at.sy * (1 + .03 * sin(T * 4.1)) });
+    const { t, T, turn } = c, L = r.L, P = ['petalWhite', 'petalBlue', 'petalGreen', 'petalRed', 'petalYellow'], at = { dx: c.dx || 0, dy: c.dy || 0, sx: c.s || 1, sy: c.s || 1 }, w = r.set('wheel', { rot: turn || 0, ...at }), gain = {};
+    for (let i = 0; i < 5; i++) { const n = r.names[P[i]]; if (!n) continue; const l = r.layers[n.id], b = c.petal ? c.petal[i] : 1, s = 1 + .012 * (b - .6); l.parent = w; l.m = mul(w, about(n.pivot[0], n.pivot[1], 0, s, s)); l.gain = b; gain[P[i]] = b; }
+    const k = c.step, f = k - floor(k), a = c.dance, s = a * sin(PI * k), s2 = a * sin(PI * k + 1.1), up = a * abs(sin(PI * k)), h = c.hit * a, u = L ? 1 : .58, go = (nm, o) => { const n = r.names[nm]; if (!n) return; r.set(nm, o); r.layers[n.id].gain = gain[n.parent] ?? gain[r.names[n.parent]?.parent] ?? 1; };
+    go('wFriends', { rot: 8 * D * s, dy: -.018 * u * up, sy: 1 + .03 * h }); go('wBirch', { rot: 7 * D * s2 });
+    go('wFiddler', { rot: 9 * D * s, dy: -.020 * u * up, dx: .010 * u * s2 }); go('wTown', { sy: 1 + .07 * h + .03 * s, rot: 1.5 * D * s2 }); go('wMoon', { rot: 14 * D * s2, sx: 1 + .10 * h, sy: 1 + .10 * h });
+    go('wMan', { rot: 7 * D * s2 }); go('wGoat', { dy: -.022 * u * up, rot: 10 * D * s }); for (const [i, q] of ['A', 'B', 'C', 'D'].entries()) go('wPage' + q, { rot: 32 * D * a * sin(PI * k + i * 1.7), dx: .014 * u * a * cos(PI * k + i * 2), dy: .016 * u * a * sin(PI * k + i * 1.3) });
+    go('wWalker', { rot: 10 * D * s, dy: .012 * u * up }); for (const [i, q] of ['A', 'B', 'C'].entries()) go('wSun' + q, { rot: (30 * k + 40 * i) * D * min(1, a * 1.5), sx: 1 + .22 * h, sy: 1 + .22 * h, dx: .012 * u * a * cos(PI * k + i * 2.1), dy: .012 * u * a * sin(PI * k + i * 2.1) });
+    go('wHorse', { rot: 7 * D * s, dy: -.014 * u * up, dx: -.010 * u * s2 }); go('wFore', { rot: 20 * D * s2 }); go('wHind', { rot: -18 * D * s2 }); go('wSleigh', { rot: 9 * D * s2, dy: -.012 * u * up });
+    r.set('lamp', { rot: 2 * D * sin(T * .8), dx: at.dx, dy: at.dy, sx: at.sx * (1 + .02 * sin(T * 3) + .14 * h), sy: at.sy * (1 + .03 * sin(T * 4.1) + .14 * h) });
   },
 ];

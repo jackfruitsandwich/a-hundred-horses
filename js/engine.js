@@ -8,7 +8,7 @@ const ROWS = 128, KW = KEYS + 2, HZ = 120, SPEED = 1.6, LAYERS = 32, AIR = 30, T
 const ASPECT = { L: 1.5, P: .5625 };
 const WIDE = .005, SMALL = .68;                                           // strokes broader than this are painted at .68 of a CSS pixel and enlarged
 const STEPS = [.7, .85, 1, 1.25, 1.5, 1.75, 2];
-const ID = [1, 0, 0, 1, 0, 0], REST = Object.freeze({}), BLOCK = (LAYERS * 6 * 2 + 9 + 12 + 6) * 4;
+const ID = [1, 0, 0, 1, 0, 0], REST = Object.freeze({}), BLOCK = (LAYERS * 6 * 2 + 9 + 12 + 6 + 24 + 6 + 2) * 4;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 export class Engine {
@@ -22,7 +22,7 @@ export class Engine {
     this.stats = { fps: 0, ms: 0, gpu: 0, scale: 0, width: 0, height: 0, settled: true, lost: false };
     this._scene = new Map(); this._perm = new Map(); this._ids = new Map(); this._pending = new Map(); this._walks = new Map(); this._gpuScene = new Map();
     this._ring = new Float32Array(ROWS * KW * 2); this._low = 0; this._row = -1; this._zero = new Float32Array(KEYS); this._one = new Float32Array(KEYS).fill(1);
-    this._u = new Float32Array(BLOCK); this._drift = [0, 0]; this._time = null; this._walk = null; this._tail = 0;
+    this._u = new Float32Array(BLOCK); this._drift = [0, 0]; this._time = null; this._walk = null; this._tail = 0; this._ws = SPEED; this._glyphs = null; this._gfont = 'Georgia, serif'; this._gjob = 0;
     this._trail = new Float32Array(12 * 5); this._tn = 0; this._ptr = { x: 0, y: 0, t: 0, on: false }; this._cam = { x: 0, y: 0, zoom: 1, rot: 0 };
     this._name = null; this._letters = 0; this._dt = new Float32Array(36); this._di = 0; this._good = 0; this._bad = 0; this._ceil = STEPS.length - 1; this._goal = 19.5; this._tried = -1; this._triedMs = 0; this._q = [];
     canvas.addEventListener('webglcontextlost', this._lost = (e) => { e.preventDefault(); this.stats.lost = true; });
@@ -45,7 +45,7 @@ export class Engine {
       if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`${name}: ${gl.getShaderInfoLog(p[gl.VERTEX_SHADER]) || ''} ${gl.getShaderInfoLog(p[gl.FRAGMENT_SHADER]) || ''} ${gl.getProgramInfoLog(p) || ''}`);
       p.u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); p.u[a.name.replace('[0]', '')] = gl.getUniformLocation(p, a.name); }
       const b = gl.getUniformBlockIndex(p, 'Stage'); if (b !== gl.INVALID_INDEX) gl.uniformBlockBinding(p, b, 0);
-      gl.useProgram(p); const unit = { tK: 0, tB: 1, tW: 2, t0: 3, t1: 4, tG: 5, tH: 6, tA: 8, tZ: 9, tI: 10 }; for (const k in unit) if (p.u[k]) gl.uniform1i(p.u[k], unit[k]);
+      gl.useProgram(p); const unit = { tK: 0, tB: 1, tW: 2, t0: 3, t1: 4, tG: 5, tH: 6, tY: 7, tA: 8, tZ: 9, tI: 10 }; for (const k in unit) if (p.u[k]) gl.uniform1i(p.u[k], unit[k]);
     }
     this._ubo = gl.createBuffer(); gl.bindBuffer(gl.UNIFORM_BUFFER, this._ubo); gl.bufferData(gl.UNIFORM_BUFFER, BLOCK * 4, gl.DYNAMIC_DRAW); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this._ubo);
     const tex = (unit, t, mip) => { const o = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, o); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, t.W, t.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, t.data);
@@ -87,7 +87,7 @@ export class Engine {
       this._scene.set(k, { u8, u32: new Uint32Array(buf), id, under }); this._gpuScene.delete(k); this._walks.delete(k); this._walks.delete(k - 1);
       const p = await this._permutation(k); if (p) this._scene.get(k).to = p;
       this._ready(k);                                                           // the rest in small bites, so that a picture can load while another one plays
-      for (const j of [k - 1, k]) { const A = this._scene.get(j), B = this._scene.get(j + 1); if (!A || !B || !A.to) continue; const way = await current(A.u8, B.u8, A.to); if (this._scene.get(j) !== A || this._scene.get(j + 1) !== B) continue; A.way = way; this._prepare(j); }
+      for (const j of [k - 1, k]) { const A = this._scene.get(j), B = this._scene.get(j + 1); if (!A || !B || !A.to) continue; const way = await current(A.u8, B.u8, A.to); if (this._scene.get(j) !== A || this._scene.get(j + 1) !== B) continue; A.way = way; this._prepare(j); if (this._glyphs) await this._glyph(j); }
     })();
     this._pending.set(k, job); job.catch(() => this._pending.delete(k)); return job;
   }
@@ -110,24 +110,64 @@ export class Engine {
     const gl = this.gl, x = new Uint32Array(SIDE * 4), n = new Uint32Array(SIDE * 2), way = A.way || new Int8Array(N * 2), rank = new Uint16Array(N);
     for (let i = 0; i < N; i++) { const j = t[i]; for (let c = 0; c < 4; c++) x[i * 4 + c] = B.u32[j * 4 + c]; n[i * 2] = A.id[i]; n[i * 2 + 1] = (way[i * 2] + 128) | (way[i * 2 + 1] + 128) << 8; rank[i] = j; }
     const pad = new Uint32Array(SIDE * 4); pad.set(A.u32);
-    const tex = (f, g, d) => { const o = gl.createTexture(); gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D, o); gl.texImage2D(gl.TEXTURE_2D, 0, f, 256, SIDE / 256, 0, g, gl.UNSIGNED_INT, d); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); return o; };
+    const tex = this._utex ||= (f, g, d) => { const gl = this.gl, o = gl.createTexture(); gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D, o); gl.texImage2D(gl.TEXTURE_2D, 0, f, 256, SIDE / 256, 0, g, gl.UNSIGNED_INT, d); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); return o; };
     w = { tex: [tex(gl.RGBA32UI, gl.RGBA_INTEGER, pad), tex(gl.RGBA32UI, gl.RGBA_INTEGER, x), tex(gl.RG32UI, gl.RG_INTEGER, n)], rank, key: Uint8Array.from({ length: N }, (_, i) => A.u8[i * 16 + 13]), a: A.under, b: B.under, last: new Float32Array(KEYS).fill(-1), under: A.under };
-    this._walks.set(k, w); return w;
+    this._walks.set(k, w); this._letter(w, A.glyph); return w;
   }
 
   // what lies on top changes little by little: a stroke's depth slides from its old rank to its new one with its own progress
-  _sort(w) {
-    const R = this._ring, row = (((this._lastRow - 36) % ROWS) + ROWS) % ROWS * KW * 2, P = this._pn ||= new Float32Array(KEYS); let d = 0, m = 0;
+  _sort(w, g) {
+    const R = this._ring, row = (((this._lastRow - 1 - Math.round(35 * SPEED / this._ws)) % ROWS) + ROWS) % ROWS * KW * 2, P = this._pn ||= new Float32Array(KEYS); let d = 0, m = 0;
     for (let k = 0; k < KEYS; k++) { const p = P[k] = R[row + k * 2 + 1]; m += p; const e = Math.abs(p - w.last[k]); if (e > d) d = e; }
-    if (d < 1e-4 && this._sorted === w) return; w.last.set(P); this._sorted = w; w.under = Math.round(w.a + (w.b - w.a) * m / KEYS);
+    if (d < 1e-4 && this._sorted === w && w.g === g) return; w.last.set(P); this._sorted = w; w.g = g; w.under = Math.round(w.a + (w.b - w.a) * m / KEYS);
     const c = this._cnt ||= new Uint32Array(N + 1), o = this._ord ||= new Float32Array(N), q = this._bin ||= new Uint16Array(N), key = w.key, rank = w.rank; c.fill(0);
-    for (let i = 0; i < N; i++) { const b = (i + (rank[i] - i) * P[key[i]]) | 0; q[i] = b; c[b + 1]++; }
+    if (g > 0) { const M = w.member, h = g / 2;                                 // the letter rises above the rest, its broadest strokes on top
+      for (let i = 0; i < N; i++) { const b = i + (rank[i] - i) * P[key[i]], m = M[i], v = (m === 0 ? b - b * h : m === 1 ? b + (N - 1 - b * 1.5) * g : N - 1) | 0; q[i] = v; c[v + 1]++; } }
+    else for (let i = 0; i < N; i++) { const b = (i + (rank[i] - i) * P[key[i]]) | 0; q[i] = b; c[b + 1]++; }
     for (let i = 0; i < N; i++) c[i + 1] += c[i];
     for (let i = 0; i < N; i++) o[c[q[i]]++] = i;
     const gl = this.gl; if (!this._ordBuf) { this._ordBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this._ordBuf); gl.bufferData(gl.ARRAY_BUFFER, N * 4, gl.DYNAMIC_DRAW); this._ordVao = gl.createVertexArray(); }
     gl.bindBuffer(gl.ARRAY_BUFFER, this._ordBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, o);
   }
   _order(first) { const gl = this.gl; gl.bindVertexArray(this._ordVao); gl.bindBuffer(gl.ARRAY_BUFFER, this._ordBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 1, gl.FLOAT, false, 4, first * 4); gl.vertexAttribDivisor(0, 1); }
+
+  // ---- one great letter in the middle of a walk -------------------------------------------------------------------------------------------
+  // chars[k] belongs to the walk k -> k+1: a string, null for a plain walk, or { text, font, grow } (grow: each letter that much larger and higher than the last). Load the font first. Pictures loaded later get their letter by themselves, in small bites.
+  async setGlyphs(chars, font = this._gfont) { this._glyphs = chars; this._gfont = font; const job = ++this._gjob; for (const k of [...this._scene.keys()].sort()) if (this._walks.has(k) && job === this._gjob) await this._glyph(k); }
+  _letter(w, y) { if (!y) return; if (w.tex[3]) this.gl.deleteTexture(w.tex[3]); w.tex[3] = this._utex(this.gl.RGBA32UI, this.gl.RGBA_INTEGER, y.data); w.member = y.member; }
+  _room() { const S = Math.max(this._cw / this.aspect, this._ch); return [this._cw / S * .90, this._ch / S * .78]; }
+  async _glyph(k) {
+    const A = this._scene.get(k), B = this._scene.get(k + 1), own = this._glyphs && this._glyphs[k], ch = own && (own.text ?? own), grow = own && own.grow || 0; if (!A || !B || !A.to) return; if (!ch) { const w = this._walks.get(k); A.glyph = null; if (w && w.tex[3]) { this.gl.deleteTexture(w.tex.pop()); w.member = null; } return; }
+    const [bw, bh] = this._room(), PX = 620 / Math.max(bw, bh), FW = bw * PX, FH = bh * PX, count = [...ch].filter((c) => c.trim()).length, breathe = () => new Promise((r) => setTimeout(r)), cv = document.createElement('canvas'), cw = document.createElement('canvas'), W = cv.width = cw.width = Math.ceil(FW) + 24, H = cv.height = cw.height = Math.ceil(FH) + 24;
+    const c = cv.getContext('2d'), e = cw.getContext('2d', { willReadFrequently: true }), face = `700 400px ${own.font || this._gfont}`; c.font = face; let l = -1e9, up = -1e9, rt = -1e9, dn = -1e9, at = 0, last = ''; const put = [];       // set by hand, with a little air between the letters
+    for (const x of ch) { const q = c.measureText(x), z = 1 + grow * put.length, y = -(z - 1) * 170; if (last) at += (c.measureText(last + x).width - q.width) * (1 + grow * (put.length - 1)) + 26; last = x; put.push([x, at, y, z]); if (!x.trim()) continue;
+      l = Math.max(l, q.actualBoundingBoxLeft * z - at); rt = Math.max(rt, at + q.actualBoundingBoxRight * z); up = Math.max(up, q.actualBoundingBoxAscent * z - y); dn = Math.max(dn, q.actualBoundingBoxDescent * z + y); }
+    const iw = Math.max(1, l + rt), ih = Math.max(1, up + dn), tall = count === 1 && iw > ih ? 1.1 : 1.6;
+    // as large as the frame allows, a little condensed or stretched if that fills it better, then the stems fattened to a poster weight
+    let fat = 0, I; for (let pass = 0; pass < 2; pass++) { const fw = FW - 2 * fat, sy = Math.min((FH - 2 * fat) / ih, tall * fw / iw), sx = Math.min(fw / iw, sy * 1.22), w = iw * sx, h = ih * sy, want = Math.min(.165 * h, .225 * w / count * (count > 1 ? 1.12 : 1));
+      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); c.setTransform(sx, 0, 0, sy, W / 2 - w / 2 + l * sx, H / 2 - h / 2 + up * sy); c.font = face; for (const [x, at, y, z] of put) { c.save(); c.transform(z, 0, 0, z, at, y); c.fillText(x, 0, 0); c.restore(); }
+      e.clearRect(0, 0, W, H); for (let r = fat; r >= 0; r = r > 2 ? r - 2 : r > .01 ? 0 : -1) for (let i = 0; i < 28; i++) { const a = i / 28 * 6.2832; e.drawImage(cv, r * Math.cos(a), r * Math.sin(a)); if (r < .01) break; }
+      const a = e.getImageData(0, 0, W, H).data, m = new Float32Array(W * H); for (let i = 0; i < m.length; i++) m[i] = a[i * 4 + 3] / 255; if (pass) { I = ink(m, W, H, true); break; } I = ink(m, W, H, false); fat = clamp((want - I.thick) / 2, 0, 60); }
+    await breathe();
+    const t = A.to, T = I.thick, rnd = mulberry(ch.codePointAt(0) * 977 + k), member = new Uint8Array(N), data = new Uint32Array(SIDE * 4), mx = new Float32Array(N), my = new Float32Array(N), sets = [[], [], [], [], []], one = (T * .20) * (T * .20) * 3.6 * 4;
+    let juicy = Math.round(I.n * 5.5 / one);                                       // about five coats of broad strokes on top, everything finer packed in below
+    for (let i = 0; i < N; i++) { const o = i * 16, j = t[i] * 16, ly = A.u8[o + 12], key = A.u8[o + 13]; mx[i] = A.u8[o] + A.u8[o + 1] * 256 + B.u8[j] + B.u8[j + 1] * 256; my[i] = A.u8[o + 2] + A.u8[o + 3] * 256 + B.u8[j + 2] + B.u8[j + 3] * 256;
+      if (ly === LAYERS - 1) member[i] = 2; else if (ly !== AIR) { if (key < 11) sets[0].push(i); else if (rnd() < .56) sets[1 + Math.min(3, (key - 11) / 20 | 0)].push(i); } }
+    if (juicy < sets[0].length) { const z = sets[0]; for (let i = 0; i < juicy; i++) { const j = i + (rnd() * (z.length - i) | 0), v = z[i]; z[i] = z[j]; z[j] = v; } z.length = juicy; }
+    const enc = (v) => clamp(Math.round((Math.log2(v) + 10) / 9 * 255), 0, 255), inside = (x, y) => x >= 0 && y >= 0 && x < W && y < H && I.m[(y | 0) * W + (x | 0)] > .5;
+    for (let g = 0; g < 5; g++) { const z = sets[g], n = z.length; if (!n) continue; const px = new Float32Array(n), py = new Float32Array(n), cell = Math.sqrt(I.n / n), seen = new Map(); let s = 0;
+      for (let tries = 0; s < n && tries < n * 60; tries++) { const x = I.x0 + rnd() * (I.x1 - I.x0 + 1), y = I.y0 + rnd() * (I.y1 - I.y0 + 1); if (!inside(x, y)) continue; const b = (x / cell | 0) * 4096 + (y / cell | 0), had = seen.get(b) || 0; if (had > tries / (n * 8)) continue; seen.set(b, had + 1); px[s] = x; py[s++] = y; }
+      // the nearest sensible place for each stroke: columns by x, then by y, on both sides
+      const comb = (idx, X, Y) => { idx.sort((a, b) => X[a] - X[b]); const C = Math.ceil(Math.sqrt(n)), out = []; for (let i = 0; i < n; i += C) out.push(...idx.slice(i, i + C).sort((a, b) => Y[a] - Y[b])); return out; };
+      const from = comb(z, mx, my), to = comb(Array.from({ length: s }, (_, i) => i), px, py);
+      for (let r = 0; r < s; r++) { const i = from[r], p = to[r], o = i * 4; let x = px[p], y = py[p]; const f = (y | 0) * W + (x | 0), th = .5 * Math.atan2(2 * I.xy[f], I.xx[f] - I.yy[f]) + Math.PI / 2 + (rnd() - .5) * .16, cs = Math.cos(th), sn = Math.sin(th);
+        const hwA = Math.pow(2, A.u8[i * 16 + 7] / 255 * 9 - 10) * PX, hw = g ? Math.min(hwA, T * .16) : T * (.15 + rnd() * .09); let hl = hw * (g ? 4 : 3.4 + rnd() * 1.6);
+        for (let q = 0; q < 6; q++) { const u = inside(x + cs * hl, y + sn * hl), v = inside(x - cs * hl, y - sn * hl); if (u && v) break; if (u) { x += cs * hl * .2; y += sn * hl * .2; } else if (v) { x -= cs * hl * .2; y -= sn * hl * .2; } hl *= .84; }
+        const X = (x - W / 2) / PX, Y = (y - H / 2) / PX; member[i] = 1; data[o] = Math.round((X + 1) / 2 * 65535) | Math.round((Y + 1) / 2 * 65535) << 16;
+        data[o + 1] = Math.round(((th / 6.28318531) % 1 + 1) % 1 * 256) % 256 | enc(Math.max(hl, hw * 1.1) / PX) << 16 | enc(hw / PX) << 24; data[o + 3] = g ? 1 : 2; }
+      await breathe(); }
+    if (this._scene.get(k) !== A) return; A.glyph = { data, member, room: [bw, bh] }; const w = this._walks.get(k); if (w) this._letter(w, A.glyph);
+  }
 
   // ---- the name, written by fine strokes that leave the snow ----------------------------------------------------------------------
   setName(text, font = 'Georgia, serif', box = { x: 0, y: 0, w: this.aspect * .7, h: .26 }, { count = 3000 } = {}) {
@@ -136,23 +176,19 @@ export class Engine {
     const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true }); cx.font = `${em}px ${font}`;
     const adv = chars.map((c, i) => cx.measureText(c).width + (i + 1 < chars.length ? cx.measureText(c + chars[i + 1]).width - cx.measureText(c).width - cx.measureText(chars[i + 1]).width : 0) + em * .02);
     const total = adv.reduce((a, b) => a + b, 0), k = Math.min(box.w / total, box.h / (em * 1.02)), H = em * 2;       // px -> picture units
-    const all = []; let X = 0, li = 0, ink = 0;
+    const all = []; let X = 0, li = 0, total2 = 0;
     for (let c = 0; c < chars.length; c++) {
       if (!chars[c].trim()) { X += adv[c]; continue; }
       const W = Math.ceil(adv[c] + pad * 2 + em * .3); cv.width = W; cv.height = H; cx.font = `${em}px ${font}`; cx.fillStyle = '#000'; cx.fillText(chars[c], pad, em * 1.4);
       const a = cx.getImageData(0, 0, W, H).data, m = new Float32Array(W * H); let n = 0; for (let i = 0; i < m.length; i++) { m[i] = a[i * 4 + 3] / 255; if (m[i] > .5) n++; }
-      let edge = 0, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; if (m[i] <= .5) continue; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (m[i - 1] <= .5 || m[i + 1] <= .5 || m[i - W] <= .5 || m[i + W] <= .5) edge++; }
-      const thick = 2 * n / Math.max(edge, 1), s = blur(m, W, H, Math.max(2, thick * .45 | 0)), xx = new Float32Array(W * H), yy = new Float32Array(W * H), xy = new Float32Array(W * H);
-      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x, a = s[i + 1] - s[i - 1], b = s[i + W] - s[i - W]; xx[i] = a * a; yy[i] = b * b; xy[i] = a * b; }
-      const r = Math.max(2, thick * .8 | 0); all.push({ li: li++, X, W, m, n, thick, xx: blur(xx, W, H, r), yy: blur(yy, W, H, r), xy: blur(xy, W, H, r), x0, x1, y0, y1 }); ink += n; X += adv[c];
+      const I = ink(m, W, H, true); all.push({ li: li++, X, W, ...I }); total2 += n; X += adv[c];
     }
     // brush marks along the stems: about two side by side, as long as the letter lets them be
-    this._letters = letters; const rnd = mulberry(text.length * 7919 + 13), out = this._name = new Float32Array(N * 8), slot = [], T = all.reduce((q, g) => q + g.thick * g.n, 0) / ink, hw0 = T * .27, hl0 = hw0 * 4.2;
-    const total1 = Math.min(count, Math.round(ink * 3.4 / (4 * hw0 * hl0)));
+    this._letters = letters; const rnd = mulberry(text.length * 7919 + 13), out = this._name = new Float32Array(N * 8), slot = [], T = all.reduce((q, g) => q + g.thick * g.n, 0) / total2, hw0 = T * .27, hl0 = hw0 * 4.2;
+    const total1 = Math.min(count, Math.round(total2 * 3.4 / (4 * hw0 * hl0)));
     for (let i = N - 1; i >= 0 && slot.length < total1; i--) if (S.u8[i * 16 + 12] < AIR) slot.push(i);              // the finest strokes, painted last
     const inside = (g, x, y) => x >= 0 && y >= 0 && x < g.W && y < H && g.m[(y | 0) * g.W + (x | 0)] > .5; let s = 0;
-    for (const g of all) { const want = Math.max(4, Math.round(total1 * g.n / ink)), seen = new Map(), cell = Math.sqrt(g.n / want); let made = 0;
+    for (const g of all) { const want = Math.max(4, Math.round(total1 * g.n / total2)), seen = new Map(), cell = Math.sqrt(g.n / want); let made = 0;
       for (let tries = 0; made < want && tries < want * 40 && s < slot.length; tries++) {
         const x = g.x0 + rnd() * (g.x1 - g.x0 + 1) | 0, y = g.y0 + rnd() * (g.y1 - g.y0 + 1) | 0, i = y * g.W + x; if (g.m[i] < .5) continue;
         const q = (x / cell | 0) * 4096 + (y / cell | 0), had = seen.get(q) || 0; if (had > tries / (want * 14)) continue; seen.set(q, had + 1);
@@ -170,6 +206,7 @@ export class Engine {
   resize() {
     const c = this.canvas, w = Math.max(1, c.clientWidth || innerWidth), h = Math.max(1, c.clientHeight || innerHeight), dpr = Math.min(devicePixelRatio || 1, this._maxDpr);
     this._cw = w; this._ch = h; const W = Math.round(w * dpr), H = Math.round(h * dpr); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } this._targets();
+    if (this._glyphs) { const [x, y] = this._room(); for (const a of this._scene.values()) if (a.glyph && (Math.abs(a.glyph.room[0] / x - 1) > .06 || Math.abs(a.glyph.room[1] / y - 1) > .06)) { clearTimeout(this._gt); this._gt = setTimeout(() => this.setGlyphs(this._glyphs), 160); break; } }
   }
   _targets() {
     const gl = this.gl, dpr = Math.min(devicePixelRatio || 1, this._maxDpr), s = this._fixed ?? Math.min(STEPS[this._step], Math.max(dpr, 1.5)), W = Math.max(2, Math.round(this._cw * s)), H = Math.max(2, Math.round(this._ch * s));
@@ -202,8 +239,8 @@ export class Engine {
     const time = s.time, dt = this._time === null ? 0 : time - this._time, jump = this._time === null || dt < 0 || dt > .6; this._time = time;
     let a = s.a, b = s.b ?? null, LAr = s.layersA, LBr = s.layersB, P = s.progress || this._zero;
     // the last ripples of a walk still travel after the walk is over; keep the transport running until they have reached every stroke
-    if (b !== null) { if (!this._walk || this._walk.a !== a || this._walk.b !== b) this._fill(this._ring, P); this._walk = { a, b, over: 0 }; this._tail = 0; }
-    else if (this._walk) { if (a === this._walk.b && !jump && (this._tail += dt) < 1.12) { b = a; a = this._walk.a; LBr = s.layersA; LAr = null; P = this._one; } else { this._walk = null; this._fill(this._ring, this._zero); P = this._zero; } }
+    if (b !== null) { if (!this._walk || this._walk.a !== a || this._walk.b !== b) this._fill(this._ring, P); this._walk = { a, b, over: 0 }; this._tail = 0; this._ws = s.walkSpeed || SPEED; }
+    else if (this._walk) { if (a === this._walk.b && !jump && (this._tail += dt) < Math.min(1.12, 1.7 / this._ws + .06)) { b = a; a = this._walk.a; LBr = s.layersA; LAr = null; P = this._one; } else { this._walk = null; this._fill(this._ring, this._zero); P = this._zero; } }
     const W = b !== null ? this._prepare(a) : null; if (b !== null && !W) { let m = 0; for (let i = 0; i < KEYS; i++) m += P[i]; if (m > KEYS / 2 && this._scene.has(b)) { a = b; LAr = LBr; } b = null; }      // no transport file: a plain cut half-way
     const G = W ? null : this._ready(a); if (!W && !G) return;
     this.stats.settled = b === null;
@@ -218,16 +255,19 @@ export class Engine {
     u[o++] = 1 / this._ex; u[o++] = 1 / this._ey; u[o++] = cam.x; u[o++] = cam.y;
     u[o++] = this._cr; u[o++] = this._sr; u[o++] = px; u[o++] = 0;
     u[o++] = time % 3600; u[o++] = ((time * HZ) % ROWS) + .5; u[o++] = HZ / SPEED; u[o++] = calm * (s.wobble ?? 1);
-    u[o++] = src ? src[0] : 0; u[o++] = src ? src[1] : 0; u[o++] = (s.gain ?? 1) * (this.reduced ? .6 : 1); u[o++] = W ? 1 : 0;
+    u[o++] = src ? src[0] : 0; u[o++] = src ? src[1] : 0; u[o++] = (s.gain ?? 1) * (this.reduced ? .6 : 1); u[o++] = SPEED / this._ws;
     u[o++] = this._drift[0]; u[o++] = this._drift[1]; u[o++] = bx; u[o++] = by;
     const nc = s.nameColor || NAME, sc = s.snow && s.snow.color || WHITE; u[o++] = s.snow && s.snow.size || .0040; u[o++] = this._letters && s.letters ? 1 : 0; u[o++] = this._letters; u[o++] = 0;
     u[o++] = sc[0]; u[o++] = sc[1]; u[o++] = sc[2]; u[o++] = s.snow?.pale ?? .30; u[o++] = nc[0]; u[o++] = nc[1]; u[o++] = nc[2]; u[o++] = 0;
     let n = 0; const tr = this._trail; for (let i = 0; i < 12 && i < this._tn; i++) { const age = time - tr[i * 5 + 4]; if (age < 0 || age > 2.4) continue; const f = Math.exp(-age * 1.9) * (1 - age / 2.4) * .95; u[o + n * 4] = tr[i * 5]; u[o + n * 4 + 1] = tr[i * 5 + 1]; u[o + n * 4 + 2] = tr[i * 5 + 2] * f; u[o + n * 4 + 3] = tr[i * 5 + 3] * f; n++; }
-    o += 48; u[o++] = n; u[o++] = 1 / (.052 * .052); u[o++] = 0; u[o++] = 0; for (let i = 0; i < 24; i++) u[o + i] = s.letters && i < s.letters.length ? s.letters[i] : 0;
+    o += 48; u[o++] = n; u[o++] = 1 / (.052 * .052); u[o++] = 0; u[o++] = 0; for (let i = 0; i < 24; i++) u[o + i] = s.letters && i < s.letters.length ? s.letters[i] : 0; o += 24;
+    const nk = s.nameColors, sh = s.shocks, gc = s.glyphColor || GLYPH, g = W && W.tex[3] ? clamp(s.glyph || 0, 0, 1) : 0; for (let i = 0; i < 24; i++, o += 4) { const v = nk && nk[i] || nc; u[o] = v[0]; u[o + 1] = v[1]; u[o + 2] = v[2]; }
+    let ns = 0; if (sh) for (let i = 0; i < sh.length && ns < 6; i++) { const v = sh[i]; if (!v || !(v.age >= 0) || v.age > .72 || !v.power) continue; u[o + ns * 4] = v.x; u[o + ns * 4 + 1] = v.y; u[o + ns * 4 + 2] = v.age; u[o + ns * 4 + 3] = v.power * (this.reduced ? .4 : 1); ns++; } o += 24;
+    u[o++] = g; u[o++] = cam.zoom; u[o++] = gc[0] * .35 + gc[1] * .5 + gc[2] * .15 > .40 ? 1 : 0; u[o++] = ns; u[o++] = gc[0]; u[o++] = gc[1]; u[o++] = gc[2]; u[o++] = 0;
     gl.bindBuffer(gl.UNIFORM_BUFFER, this._ubo); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, u);
 
     const query = this._begin(), mode = W ? 'WALK' : snow ? 'SNOW' : 'STILL', L = s.look || REST;
-    if (W) { this._sort(W); for (let i = 0; i < 3; i++) this._bind(8 + i, W.tex[i]); } const under = W ? W.under : this._scene.get(a).under;
+    if (W) { this._sort(W, g); for (let i = 0; i < 3; i++) this._bind(8 + i, W.tex[i]); this._bind(7, W.tex[3] || W.tex[0]); } const under = W ? W.under : this._scene.get(a).under;
     const grain = L.grain ?? .92, streak = L.streak ?? .85, relief = L.relief ?? .9, tiles = THREADS / this._art.w.threads;
 
     // wide strokes, small
@@ -306,7 +346,7 @@ export class Engine {
   destroy() { this.canvas.removeEventListener('webglcontextlost', this._lost); this.canvas.removeEventListener('webglcontextrestored', this._back); const x = this.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); }
 }
 
-const WHITE = [.965, .968, .985], NAME = [.17, .20, .47], LAMP = [1, .86, .58];
+const WHITE = [.965, .968, .985], NAME = [.17, .20, .47], LAMP = [1, .86, .58], GLYPH = [1, .80, .12];
 // the current: strokes half-way through a walk, their velocities averaged over the neighbourhood (as axes, so opposite directions agree)
 async function current(a, b, t) {
   const breathe = () => new Promise((r) => setTimeout(r));
@@ -316,6 +356,15 @@ async function current(a, b, t) {
   for (let i = 0; i < N; i++) { const u = m[i * 2], v = m[i * 2 + 1], x = Math.min(u | 0, G - 2), y = Math.min(v | 0, G - 2), fx = u - x, fy = v - y, o = (y * G + x) * 3, s = [0, 0, 0]; for (let c = 0; c < 3; c++) s[c] = (g[o + c] * (1 - fx) + g[o + 3 + c] * fx) * (1 - fy) + (g[o + G * 3 + c] * (1 - fx) + g[o + G * 3 + 3 + c] * fx) * fy;
     const th = .5 * Math.atan2(s[1], s[0]), one = Math.min(1, Math.hypot(s[0], s[1]) / (s[2] + 1e-9) * 1.6 + .05), c = Math.cos(th) * one * 127, d = Math.sin(th) * one * 127; out[i * 2] = Math.round(c); out[i * 2 + 1] = Math.round(d); if (i % 8000 === 7999) await breathe(); }
   return out;
+}
+// a letter as ink: how much, where, how thick its stems are, and (dir) which way they run, from the smoothed structure tensor
+function ink(m, W, H, dir) {
+  let n = 0, edge = 0, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; if (m[i] <= .5) continue; n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (m[i - 1] <= .5 || m[i + 1] <= .5 || m[i - W] <= .5 || m[i + W] <= .5) edge++; }
+  const thick = 2 * n / Math.max(edge, 1), o = { m, n, thick, x0, x1, y0, y1 }; if (!dir) return o;
+  const s = blur(m, W, H, Math.max(2, thick * .45 | 0)), xx = new Float32Array(W * H), yy = new Float32Array(W * H), xy = new Float32Array(W * H), r = Math.max(2, thick * .8 | 0);
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x, a = s[i + 1] - s[i - 1], b = s[i + W] - s[i - W]; xx[i] = a * a; yy[i] = b * b; xy[i] = a * b; }
+  o.xx = blur(xx, W, H, r); o.yy = blur(yy, W, H, r); o.xy = blur(xy, W, H, r); return o;
 }
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function blur(a, W, H, r) { const o = new Float32Array(a.length), b = new Float32Array(a.length); for (let pass = 0; pass < 2; pass++) { const s = pass ? b : a;
