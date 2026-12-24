@@ -1,80 +1,98 @@
-// How every painted thing moves, on the beat. One function per picture.
+// How every painted thing moves. One function per picture. Nothing here loops for its own sake: each motion listens to something in the music.
 // Matrices are [a, b, c, d, tx, ty] in picture units (height = 1, origin in the middle, y down).
-const { sin, cos, abs, min, max, PI, hypot, floor, exp, atan2, pow } = Math;
+const { sin, cos, abs, min, max, PI, hypot, floor, exp, atan2 } = Math;
 export const clamp = (x, a = 0, b = 1) => min(b, max(a, x));
 export const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 export const mix = (a, b, t) => a + (b - a) * t;
 export const ease = t => { t = clamp(t); return t * t * t * (t * (6 * t - 15) + 10); };
-export const out = t => 1 - pow(1 - clamp(t), 3);
+export const spring = t => t <= 0 ? 0 : 1 - exp(-7 * t) * cos(9 * t);
 export const I = () => [1, 0, 0, 1, 0, 0];
 export const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-export const about = (px, py, rot = 0, sx = 1, sy = 1, dx = 0, dy = 0) => { const c = cos(rot), s = sin(rot), a = c * sx, b = s * sx, e = -s * sy, d = c * sy; return [a, b, e, d, px - a * px - e * py + dx, py - b * px - d * py + dy]; };
-export const put = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
-const D = PI / 180, TAU = 2 * PI, h = n => { const x = sin(n * 127.1 + 311.7) * 43758.5453; return x - floor(x); };
+export const about = (px, py, rot = 0, sx = 1, sy = 1, dx = 0, dy = 0) => {
+  const c = cos(rot), s = sin(rot), a = c * sx, b = s * sx, e = -s * sy, d = c * sy;
+  return [a, b, e, d, px - a * px - e * py + dx, py - b * px - d * py + dy];
+};
+const D = PI / 180, TAU = 2 * PI;
+const h = n => { const x = sin(n * 127.1 + 311.7) * 43758.5453; return x - floor(x); };
 
-/** Poses the 32 layers of one picture. `names` = scenes.json entry: { layerName: {id, parent, pivot, c: centre, e: half size} } */
+/** Poses the 32 layers of one picture. `names` = scenes.json entry: { layerName: {id, parent, pivot, count} } */
 export class Rig {
-  constructor(names, orient) { this.names = names; this.o = orient; this.L = orient === 'L'; this.layers = Array.from({ length: 32 }, () => ({ m: I(), parent: I(), wave: [0, 0, 0, 0], gain: 1, alpha: 1, depth: 0, ordered: false })); this.land = new Float32Array(32).fill(1); }
+  constructor(names, orient) {
+    this.names = names; this.o = orient; this.L = orient === 'L';
+    this.layers = Array.from({ length: 32 }, () => ({ m: I(), parent: I(), wave: [0, 0, 0, 0], gain: 1, alpha: 1, depth: 0, ordered: false }));
+    this.land = new Float32Array(32).fill(1);
+  }
   reset() { for (const l of this.layers) { l.m = I(); l.parent = I(); l.wave[1] = 0; l.gain = 1; l.alpha = 1; l.depth = 0; } this.land.fill(1); }
+  /** pose a layer: rotation (rad), scale and shift about its own pivot, inside its parent */
   set(name, { rot = 0, sx = 1, sy = 1, dx = 0, dy = 0, pivot, in: P } = {}) {
-    const n = this.names[name]; if (!n) return I(); const l = this.layers[n.id], p = P || (n.parent && n.parent !== 'ground' && this.names[n.parent] ? this.layers[this.names[n.parent].id].m : I()), q = pivot || n.pivot;
+    const n = this.names[name]; if (!n) return I();
+    const l = this.layers[n.id], p = P || (n.parent && n.parent !== 'ground' && this.names[n.parent] ? this.layers[this.names[n.parent].id].m : I()), q = pivot || n.pivot;
     l.parent = p; l.m = mul(p, about(q[0], q[1], rot, sx, sy, dx, dy)); return l.m;
   }
-  wave(name, angle, amp, k, speed) { const n = name === 0 ? { id: 0 } : this.names[name]; if (n) { const w = this.layers[n.id].wave; w[0] = angle; w[1] = amp; w[2] = k; w[3] = speed; } }
+  wave(name, angle, amp, k, speed) { const n = this.names[name]; if (n) { const w = this.layers[n.id].wave; w[0] = angle; w[1] = amp; w[2] = k; w[3] = speed; } }
   id(name) { return this.names[name] ? this.names[name].id : -1; }
   pivot(name) { return this.names[name] ? this.names[name].pivot : [0, 0]; }
-  /** where a painted thing is at this moment */
-  at(name) { const n = this.names[name]; return n ? put(this.layers[n.id].m, ...(n.c || n.pivot)) : [0, 0]; }
+  at(name) { const n = this.names[name]; if (!n) return [0, 0]; const m = this.layers[n.id].m, [x, y] = n.pivot; return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; }
 }
 
-/** Things read off the score once. */
+/** Things read off the score once per cue, so that motion can be exact. */
 export function readScore(cue) {
-  const on = []; for (const [t, key, vel] of cue.notes) { const l = on[on.length - 1]; if (l && t - l.t < .045) { l.hi = max(l.hi, key); l.vel = max(l.vel, vel); } else on.push({ t, hi: key, vel }); }
-  const cum = []; let q = 0; for (const [, , v] of cue.notes) cum.push(q += v / 90);
-  const top = []; let last = -9; for (const c of on) if (c.hi >= 36 && c.t - last > .15) { top.push(c); last = c.t; }
-  return { on, top, cum, N: cue.notes, dur: cue.duration, marks: cue.marks };
+  const N = cue.notes, on = [];                                   // clusters of notes struck together
+  for (const [t, key, vel, dur] of N) { const l = on[on.length - 1]; if (l && t - l.t < .045) { l.hi = max(l.hi, key); l.lo = min(l.lo, key); l.vel = max(l.vel, vel); l.n++; } else on.push({ t, hi: key, lo: key, vel, dur, n: 1 }); }
+  const top = []; let last = -9;                                   // the singing line: highest note of each cluster, not faster than a bow can turn
+  for (const c of on) if (c.hi >= 39 && c.t - last > .14) { top.push(c); last = c.t; }
+  const low = []; last = -9; for (const c of on) if (c.lo < 40 && c.t - last > .10) { low.push(c); last = c.t; }
+  const cum = []; let e = 0; for (const [t, , v] of N) { e += v / 90; cum.push(e); }
+  return { on, top, low, N, cum, dur: cue.duration, marks: cue.marks || {} };
 }
-export const find = (a, t) => { let l = 0, r = a.length; while (l < r) { const m = (l + r) >> 1; if ((a[m].t ?? a[m]) <= t) l = m + 1; else r = m; } return l - 1; };
+const find = (a, t) => { let l = 0, r = a.length; while (l < r) { const m = (l + r) >> 1; if (a[m].t <= t) l = m + 1; else r = m; } return l - 1; };
 /** -1..1, turning at every note of the melody, like a bow */
-export const bow = (S, t) => { const i = find(S.top, t); if (i < 0) return -1; const a = S.top[i].t, b = i + 1 < S.top.length ? S.top[i + 1].t : a + .5, u = clamp((t - a) / min(b - a, .7)); return (i & 1 ? 1 : -1) * cos(PI * u); };
+export const bow = (S, t) => { const i = find(S.top, t); if (i < 0) return -1; const a = S.top[i].t, b = i + 1 < S.top.length ? S.top[i + 1].t : a + 1.6, u = clamp((t - a) / max(.18, min(b - a, 1.8))); return (i & 1 ? -1 : 1) * (1 - 2 * (.5 - .5 * cos(PI * u))) * -1; };
+export const contour = (S, t) => { const i = find(S.top, t); if (i < 0) return .5; const a = S.top[i], b = S.top[min(i + 1, S.top.length - 1)], u = b.t > a.t ? smooth(a.t, min(b.t, a.t + .35), t) : 0; return clamp((mix(i ? S.top[i - 1].hi : a.hi, a.hi, clamp((t - a.t) / .12)) * (1 - u * 0) - 39) / 40); };
+/** 1 at the strike, falling */
 export const hit = (list, t, fall = .22) => { const i = find(list, t); return i < 0 ? 0 : exp(-(t - list[i].t) / fall) * clamp(list[i].vel / 90, .3, 1.2); };
-/** how much music has passed (velocity-weighted notes) */
+/** counts strikes smoothly: 0,1,2… each step eased */
+export const count = (list, t, over = .3) => { const i = find(list, t); return i < 0 ? 0 : i + ease((t - list[i].t) / min(over, i + 1 < list.length ? max(.08, list[i + 1].t - list[i].t) : over)); };
+/** how much music has passed (velocity-weighted notes), for motion that runs faster when the music does */
 export const flow = (S, t) => { let l = 0, r = S.N.length; while (l < r) { const m = (l + r) >> 1; if (S.N[m][0] <= t) l = m + 1; else r = m; } if (!l) return 0; const a = S.N[l - 1][0], b = l < S.N.length ? S.N[l][0] : a + 1; return S.cum[l - 1] + (l < S.N.length ? (S.cum[l] - S.cum[l - 1]) * clamp((t - a) / max(b - a, .01)) : 0); };
-/** a jump: 0 on the ground, 1 at the top; x = where in the jump (0..1) */
-const hop = x => 4 * x * (1 - x), fr = x => x - floor(x);
-/** walks from place to place, one jump per count */
-const places = (list, x) => { const i = floor(x), f = ease(fr(x) * 1.25), a = list[((i % list.length) + list.length) % list.length], b = list[(((i + 1) % list.length) + list.length) % list.length]; return [mix(a[0], b[0], f), mix(a[1], b[1], f), hop(clamp(fr(x) * 1.25))]; };
-const along = (pts, x) => { let i = 0; while (i < pts.length - 2 && x > pts[i + 1][0]) i++; const [a, b] = [pts[i], pts[i + 1]]; return mix(a[1], b[1], (x - a[0]) / (b[0] - a[0])); };
 
-// c = { t: s since the section began (negative while its strokes are still arriving), u: share of the section, T: wall seconds, b: beats since the section began, S, abs: show time, hit: 0..1 last accent, loud, arr: s since `arrive` }
+// c = { t: seconds into the cue, T: wall seconds, S: readScore(cue) or null, loud: 0..1 smoothed, on: 0..1 how present this picture is, calm: reduced motion }
 export const MOVES = [
-  // white: noise slams into a snowfield; two friends run in and take off
+  // 0 · white · Debussy: every footstep figure in the left hand is a step
   (r, c) => {
-    const { t, T, b, u, hit } = c, L = r.L, run = b * 2, s = (floor(run) & 1 ? -1 : 1) * cos(PI * fr(run)), s2 = (floor(run + .5) & 1 ? -1 : 1) * cos(PI * fr(run + .5)), x = L ? mix(-.42, 1.02, clamp(u)) : mix(-.30, .40, clamp(u)), fly = smooth(.62, 1, u), y = (L ? -.13 : -.06) * clamp(u) - (L ? .24 : .20) * fly;
-    r.set('tall', { rot: (5 * s - 16 * fly + 6) * D, dx: x, dy: y - .030 * abs(sin(PI * fr(run))) * (1 + fly) }); r.set('tallBack', { rot: 46 * D * s }); r.set('tallFront', { rot: -46 * D * s });
-    r.set('small', { rot: (7 * s2 - 18 * fly + 6) * D, dx: x + .03 * sin(T * 3), dy: y - .036 * abs(sin(PI * fr(run + .5))) * (1 + fly) }); r.set('smallBack', { rot: 50 * D * s2 }); r.set('smallFront', { rot: -50 * D * s2 }); r.set('scarf', { rot: (-20 + 14 * s2) * D }); r.wave('scarf', PI / 2, .020, 46, 14);
-    r.set('birch', { rot: (9 * sin(PI * b) + 4 * hit) * D });
-    const bi = r.id('bird'), fx = L ? mix(-.85, .95, clamp(u * 1.15 - .05)) : mix(-.40, .45, clamp(u * 1.15 - .05)); r.layers[bi].parent = about(0, 0, 0, 1, 1, fx, .05 * sin(T * 4)); r.layers[bi].m = mul(r.layers[bi].parent, about(...r.pivot('bird'), 30 * sin(TAU * b) * D, 1, 1 + .35 * sin(TAU * b)));
-    r.set('house', { rot: (26 * sin(PI * b) + 360 * ease((u - .52) / .16)) * D, dy: .02 * abs(sin(PI * b)) });
-    const l = smooth(.02, 1.15, t); r.land.fill(1); for (let i = 0; i < 30; i++) r.land[i] = l; r.land[31] = 1; r.land[30] = 1; const pr = r.id('prints'); r.layers[pr].ordered = true; r.land[pr] = u >= .5 ? 1 : clamp((x - (L ? -.42 : -.30)) / (L ? .45 : .32)); for (const nm of ['tall', 'tallBack', 'tallFront', 'small', 'smallBack', 'smallFront', 'scarf']) r.land[r.id(nm)] = smooth(0, .8, t);
+    const { t, T, S } = c, steps = S ? (S.marks.steps || S.low.map(l => l.t)).map(x => ({ t: x, vel: 70 })) : [], n = max(1, steps.length), L = r.L;
+    const p = S ? count(steps, t, .75) : n, f = p - floor(p), u = clamp(p / n), way = L ? [.52, -.175] : [.30, -.085], ox = -(1 - u) * way[0], oy = -(1 - u) * way[1];
+    const lift = -.0055 * sin(PI * f), sw = (floor(p) & 1 ? -1 : 1) * cos(PI * f), rest = u >= 1 ? 1 : 0, a = 15 * D * (1 - rest);
+    r.set('tall', { rot: 1.2 * D * sw, dx: ox, dy: oy + lift }); r.set('tallBack', { rot: a * sw }); r.set('tallFront', { rot: -a * sw });
+    const g = max(0, p - .35), fg = g - floor(g), sg = (floor(g) & 1 ? -1 : 1) * cos(PI * fg), ug = clamp(g / n);
+    r.set('small', { rot: 1.5 * D * sg, dx: -(1 - ug) * way[0], dy: -(1 - ug) * way[1] - .006 * sin(PI * fg) }); r.set('smallBack', { rot: a * sg }); r.set('smallFront', { rot: -a * sg });
+    r.set('scarf', { rot: 4 * D * sin(T * 1.3) }); r.wave('scarf', PI / 2, .010, 46, 5.2);
+    r.set('birch', { rot: (1.1 * sin(T * .7) + .7 * sin(T * 1.63)) * D });
+    r.set('bird', {}); const b = r.id('bird'); r.layers[b].parent = about(0, 0, 0, 1, 1, .05 * sin(T * .11) + .02, .012 * sin(T * .5)); r.layers[b].m = mul(r.layers[b].parent, about(...r.pivot('bird'), (6 * sin(T * 1.15) - 2) * D, 1, 1 + .10 * sin(T * 1.15)));
+    r.set('house', { rot: 3 * D * sin(T * .62), dy: .006 * sin(T * .4) });
+    if (S) { const enter = L ? .13 : .06; r.land[0] = smooth(0, 15, t) * 1.0; r.land[r.id('prints')] = clamp((u - enter) / (1 - enter) * 1.02 - .02); r.land[r.id('birch')] = smooth(9, 17, t); r.land[r.id('bird')] = smooth(15, 23, t); r.land[r.id('house')] = smooth(19, 27, t); }
+    r.layers[r.id('prints')].ordered = true;
   },
-  // blue: he bows every note of the run and leaps from roof to roof, the town dances
+  // 1 · blue · Mozart: the bow turns with every note of the melody, the head follows the line up and down
   (r, c) => {
-    const { t, T, b, S, abs: at, hit, loud } = c, L = r.L, bw = bow(S, at), ax = L ? [.461, -.887] : [.782, -.623], k = L ? .052 : .028, fit = L ? .84 : .92, roofs = L ? [[0, 0], [.34, -.02], [.62, -.09], [.22, .02]] : [[0, 0], [.13, -.03], [.20, -.09], [.05, -.01]], [px, py, up] = places(roofs, t < 0 ? 0 : b / 4), dir = sin(TAU * b / 4);
-    r.set('fiddler', { sx: fit, sy: fit * (1 - .05 * hit), rot: (5 * sin(PI * b) - 12 * up * (dir > 0 ? 1 : -1)) * D, dx: px, dy: py - (L ? .15 : .12) * up });
-    r.set('head', { rot: (9 * sin(PI * b + 1) - 5 * loud) * D }); r.set('bowArm', { dx: ax[0] * bw * k, dy: ax[1] * bw * k, rot: 4 * D * bw }); r.set('leg', { rot: (10 * sin(PI * b) - 22 * up) * D }); r.set('coat', { rot: (8 * sin(PI * b + 2) + 16 * up) * D }); r.wave('coat', PI / 2, .012, 17, 8);
-    r.set('houseUp', { rot: 13 * D * sin(PI * b) }); r.set('cow', { sy: 1 + .07 * sin(PI * b), sx: 1 - .02 * sin(PI * b) }); r.wave(0, PI / 2, .0045 + .009 * hit, 7, 9);
+    const { t, T, S, loud } = c, L = r.L, b = S ? bow(S, t) : sin(T * .5), up = S ? contour(S, t) : .5, ax = L ? [.461, -.887] : [.782, -.623], k = L ? .040 : .021;
+    const fit = L ? .93 : 1; r.set('fiddler', { sx: fit, sy: fit, rot: (1.5 * sin(T * .55) + 1.1 * b * .4 - 1.0 * (up - .5)) * D, dy: -.004 * loud });
+    r.set('head', { rot: (-5 * (up - .45) + 1.2 * sin(T * .8)) * D });
+    r.set('bowArm', { dx: ax[0] * b * k, dy: ax[1] * b * k, rot: 1.2 * D * b });
+    r.set('leg', { rot: (2.6 * sin(T * .55 + 1) - 2.2 * loud) * D });
+    r.set('coat', { rot: 1.6 * D * sin(T * .9 + 2) }); r.wave('coat', PI / 2, .006, 17, 1.6);
+    r.set('houseUp', { rot: 4 * D * sin(T * .71) }); r.set('cow', { sy: 1 + .016 * sin(T * .9), sx: 1 + .004 * sin(T * .9) });
   },
-  // green: left as Jack liked it. As the tension grows the pages turn around the lamp; when it resolves everything comes to rest
+  // 2 · green · Wagner: as the tension grows the pages lift and turn around the lamp; when it resolves everything comes to rest
   (r, c) => {
-    const { t, T, S, loud } = c, L = r.L, cl = S.marks.climax - c.abs + t, re = S.marks.arrive - c.abs + t;
-    const storm = smooth(.5, cl, t) * (1 - smooth(re - 1.2, re + 1.6, t)), q = flow(S, c.abs) - flow(S, c.abs - t), still = 1 - smooth(re - .5, re + 2, t) * .85;
+    const { t, T, S, loud } = c, L = r.L, m = S ? S.marks : {}, cl = m.climax ?? 1e9, re = m.resolve ?? 1e9;
+    const storm = S ? smooth(4, cl, t) * (1 - smooth(re - 1.5, re + 2.5, t)) : .15, q = S ? flow(S, t) : T * 2, still = 1 - smooth(re - .5, re + 2, t) * .85;
     r.set('goat', { rot: (.9 * sin(T * .43)) * D * still }); const read = sin(T * .55), nod = smooth(re - .2, re + .5, t) * (1 - smooth(re + .5, re + 1.4, t));
     r.set('goatHead', { rot: (1.6 * read + .8 * sin(T * 1.9) * .3 - 1.6 * storm + 6 * nod) * D * (L ? 1 : .9) }); r.set('beard', { rot: 3 * D * sin(T * 1.4) }); r.wave('beard', 0, .004, 60, 3);
     const fl = T * (2.4 + 2.2 * storm); r.set('clock', { rot: (4 * sin(T * .6) + 5 * storm * sin(q * .11)) * D, dx: .018 * sin(T * .37), dy: .014 * sin(fl * .5) - .02 * storm });
     r.set('wingL', { rot: (16 * sin(fl)) * D }); r.set('wingR', { rot: (-16 * sin(fl)) * D }); r.set('pendulum', { rot: 11 * D * sin(T * PI * .8) });
     r.set('man', { rot: .35 * D * sin(T * .5) }); r.set('manHead', { rot: (1.6 * sin(T * .47) - 2 * storm + 3 * smooth(re - .5, re + 1.5, t)) * D });
-    const wr = hit(S.on, c.abs, .3); r.set('hand', { dx: .0045 * sin(T * 9.1) * wr * still, dy: .003 * sin(T * 13.7) * wr * still, rot: 1.2 * D * sin(T * 7.3) * wr * still });
+    const wr = S ? hit(S.on, t, .3) : .4; r.set('hand', { dx: .0045 * sin(T * 9.1) * wr * still, dy: .003 * sin(T * 13.7) * wr * still, rot: 1.2 * D * sin(T * 7.3) * wr * still });
     r.set('table', {}); r.set('flame', { sy: 1 + .10 * sin(T * 9) * .6 + .22 * loud, sx: 1 + .05 * sin(T * 13), rot: 3 * D * sin(T * 5.1) });
     // the pages turn on ellipses that fit the frame; at rest every page is exactly where it was painted
     const cx = L ? .05 : 0, cy = L ? .02 : -.05, A = L ? .63 : .235, B = L ? .40 : .43;
@@ -84,31 +102,36 @@ export const MOVES = [
       r.set(nm, { rot: (7 + 18 * storm) * D * sin(T * (.7 + .5 * a) * s + b * TAU) + .55 * sin(th), sy: 1 + .16 * sin(T * (1.3 + a) * s + a * 9) * still, dx: px - x + .012 * s * sin(T * (.5 + .4 * b) + a * TAU), dy: py - y + .016 * s * cos(T * (.43 + .4 * a) + b * TAU) });
     }
   },
-  // red: he really walks the rope, a step to the beat, and turns a somersault near the end
+  // 3 · red · Bizet: the rooster drums the bass, the suns are juggled by the notes, the walker's wobble grows with the tempo, and he does not fall
   (r, c) => {
-    const { t, T, b, u, hit, loud } = c, L = r.L, foot = r.pivot('walker'), rope = L ? [[-.60, .205], [-.375, .217], [-.192, .211], [-.03, .182], [.15, .122], [.30, .055], [.45, -.05], [.60, -.178]] : [[-.215, .167], [-.17, .158], [-.103, .139], [.008, .078], [.097, -.011], [.163, -.133], [.217, -.261]];
-    const X = L ? mix(-.40, .10, clamp(u * 1.05)) : mix(-.12, .055, clamp(u * 1.05)), Y = along(rope, X), step = b, st = sin(PI * step), flip = ease((u - .70) / .13), jump = hop(clamp((u - .70) / .13)), wob = 7 * sin(PI * b * .5) + 3 * sin(T * 5), k = L ? .92 : .95;
-    r.set('walker', { sx: k, sy: k * (1 - .03 * hit), rot: (wob + 360 * flip) * D, dx: X - foot[0], dy: Y - foot[1] - .016 * abs(st) - .20 * jump, pivot: jump > 0 ? [foot[0], foot[1] - (L ? .30 : .19)] : foot });
-    r.set('arms', { rot: -1.7 * wob * D }); r.set('legUp', { rot: (26 * sin(PI * b + 1) - 6) * D }); r.set('walkerHead', { rot: -.9 * wob * D }); r.set('book', { in: r.layers[r.id('walkerHead')].m, rot: -1.2 * wob * D, dy: -.010 * hit - .06 * jump });
-    r.set('faller', { rot: 90 * b * D, dy: .05 * sin(PI * b * .5), dx: .02 * sin(T * 3) }); const o = r.at('faller'), R = L ? .15 : .085; for (let i = 1; i <= 3; i++) { const [x, y] = r.pivot('sun' + i), a = PI * b * .5 + i * TAU / 3; r.set('sun' + i, { dx: o[0] + R * cos(a) - x, dy: o[1] + R * sin(a) - y, sx: 1.2 + .4 * hit, sy: 1.2 + .4 * hit }); }
-    r.set('rider', { dx: (L ? .17 : .03) * sin(PI * b * .25), dy: (L ? -.085 : -.02) * sin(PI * b * .25) - .035 * abs(sin(PI * b)), rot: 11 * D * sin(PI * b + .6) }); r.set('rooster', { rot: 6 * D * sin(PI * b), dy: -.030 * abs(sin(PI * b)) }); r.set('drumArm', { rot: (-46 + 60 * exp(-fr(b * 2) * 3.2)) * D });
-    r.set('crowd', {}); r.wave('crowd', PI / 2, .014 + .012 * hit, 9, 10); r.wave(0, PI / 2, .002 + .005 * hit, 8, 9);
+    const { t, T, S, loud } = c, L = r.L, q = S ? flow(S, t) : T * 3, e = S ? S.marks.end ?? S.dur : 1e9, wild = S ? smooth(6, e - 4, t) : .2, done = smooth(e - .1, e + .5, t), beat = S ? count(S.low, t, .16) : T * 2, k = 1 - done;
+    const wob = (1.2 + 2.6 * wild) * sin(q * (.10)) * k + .5 * sin(T * 1.1) * k; r.set('walker', { rot: wob * D });
+    r.set('arms', { rot: (-1.9 * wob + .8 * sin(T * .9) * k) * D }); r.set('legUp', { rot: (7 * sin(q * .10 + 1.1) * k - 2) * D }); r.set('walkerHead', { rot: -.7 * wob * D }); r.set('book', { in: r.layers[r.id('walkerHead')].m, rot: -.9 * wob * D, dy: -.004 * k * hit(S ? S.on : [], t, .12) });
+    r.set('faller', { rot: (T * 9 + q * 1.6) * D * k + (9 * done) * D * 0, dy: .012 * sin(q * .2) });
+    const orb = q * .16, cx = (r.pivot('sun1')[0] + r.pivot('sun2')[0] + r.pivot('sun3')[0]) / 3, cy = (r.pivot('sun1')[1] + r.pivot('sun2')[1] + r.pivot('sun3')[1]) / 3, R = L ? .075 : .05;
+    for (let i = 1; i <= 3; i++) { const [x, y] = r.pivot('sun' + i), a = orb + i * TAU / 3, m = smooth(0, 3, t) * (S ? 1 : 0); r.set('sun' + i, { dx: m * (cx + R * cos(a) * 1.25 - x), dy: m * (cy + R * sin(a) * 1.05 - y), rot: a * 2 }); }
+    const ride = beat * .5; r.set('rider', { dx: (L ? .10 : .055) * sin(q * .022) * (L ? 1 : 1), dy: -(L ? .055 : .032) * sin(q * .022) * (L ? .62 : .35) - .010 * abs(sin(PI * ride)), rot: 4 * D * sin(PI * ride * 2 + .6) });
+    r.set('rooster', { rot: 1.4 * D * sin(PI * beat), dy: -.004 * abs(sin(PI * beat)) }); r.set('drumArm', { rot: (S ? -26 + 34 * hit(S.low, t, .11) : -8) * D * k });
+    r.set('crowd', {}); r.wave('crowd', PI / 2, .006 + .010 * loud, 9, 3.2 + 3 * wild);
   },
-  // yellow: a gallop, one stride to the beat, and three great leaps
+  // 4 · yellow · Tchaikovsky's troika: one stride of the horse per beat, the small horses run inside it, the bells ring when the bells come
   (r, c) => {
-    const { t, T, b, u, hit } = c, L = r.L, ph = b * TAU, lp = b < 0 ? 0 : b / 8, jump = hop(clamp(fr(lp) * 2.2)), tilt = -11 * sin(TAU * clamp(fr(lp) * 2.2)) * (fr(lp) < .4546 ? 1 : 0), dir = L ? [1, 0] : [.45, -.89], rush = L ? .10 * sin(PI * b / 8) : .03 * sin(PI * b / 8);
-    const air = L ? about(0, .05, tilt * D * .55, .90, .90, rush, .035 - .085 * jump) : about(-.05, .1, tilt * D * .5, .95, .95, rush * .5, .02 - .055 * jump);
-    r.set('horse', { in: air, rot: 4.5 * D * sin(ph + .5), dx: dir[0] * .022 * sin(ph), dy: -.024 * cos(ph) * (L ? 1 : .6) }); r.set('horseHead', { rot: 9 * D * sin(ph + 1.5) }); r.set('mane', { rot: 5 * D * sin(ph) }); r.wave('mane', L ? PI / 2 : .5, L ? .024 : .016, 15, 15);
-    r.set('foreHigh', { rot: 24 * D * sin(ph + 2.2) }); r.set('foreLow', { rot: 26 * D * sin(ph + 1.3) }); r.set('hind', { rot: 20 * D * sin(ph + 4.0) }); r.set('tail', { rot: 14 * D * sin(ph * .5 + 1) }); r.wave('tail', L ? PI / 2 : .4, L ? .022 : .014, 17, 14);
-    const hp = r.layers[r.id('horse')].m; r.set('herd', { in: hp, dx: (L ? .055 : .024) * sin(ph * .5) * dir[0], dy: (L ? .055 : .040) * sin(ph * .5) * dir[1] - .014 * abs(sin(ph)) }); r.wave('herd', L ? PI / 2 : .4, .010, 30, 16);
-    r.set('sleigh', { in: air, rot: 9 * D * sin(ph * .5 - .9), dx: dir[0] * .02 * sin(ph - .8), dy: .026 * cos(ph - .9) }); r.set('point', { rot: 14 * D * sin(ph * .5) }); const hat = hop(clamp(fr(b / 4 + .5) * 1.4)); r.set('hat', { rot: (-60 * hat) * D, dy: -.095 * hat }); for (let i = 1; i <= 3; i++) r.set('bell' + i, { rot: 42 * D * sin(ph + i * 1.9) });
-    const re = r.id('reins'); if (re >= 0) { r.layers[re].m = hp; r.layers[re].parent = r.layers[r.id('sleigh')].m; r.wave('reins', PI / 2, .010, 14, 12); }
-    const toss = fr(b / 8 + .3); r.set('bouquet', { rot: 720 * D * toss, dy: -(L ? .22 : .20) * hop(toss) + .05 }); r.set('town', {}); r.wave(0, PI / 2, .002 + .006 * hit, 6, 10);
+    const { t, T, S, loud } = c, L = r.L, beat = S ? c.beat : T * .8, ph = beat * TAU, leap = S ? smooth((S.marks.leap ?? 40) - .15, (S.marks.leap ?? 40) + 1.6, t) : 0, up0 = S ? smooth(S.marks.leap - .1, S.marks.leap + .55, t) * (1 - smooth(S.marks.leap + .6, S.marks.leap + 2.6, t)) : 0, g = .55 + .6 * loud + .38 * leap + .9 * up0, up = L ? 0 : 1, bells = S ? smooth((S.marks.bells ?? 8) - .2, (S.marks.bells ?? 8) + .6, t) : .3;
+    const dir = L ? [1, 0] : [.45, -.89], sur = .018 * sin(ph), rise = -.014 * cos(ph * 1);
+    const air = L ? about(-.45, .1, -5.5 * D * up0, .95, .95, .012 * leap, .034 - .012 * up0) : about(-.2, .3, -4 * D * up0, 1, 1, 0, -.010 * up0);                                  // the pair rides a little lower on the wide picture, so the town shows
+    r.set('horse', { in: air, rot: 1.7 * D * g * sin(ph + .5), dx: dir[0] * sur - dir[1] * rise * 0, dy: dir[1] * sur + (L ? rise : rise * .5) });
+    r.set('horseHead', { rot: 3.4 * D * g * sin(ph + 1.5) }); r.set('mane', { rot: 1.5 * D * sin(ph) }); r.wave('mane', L ? PI / 2 : .5, .013 * (L ? 1 : .7), 15, 6.5);
+    r.set('foreHigh', { rot: 9 * D * g * sin(ph + 2.2) }); r.set('foreLow', { rot: 10 * D * g * sin(ph + 1.3) }); r.set('hind', { rot: 7 * D * g * sin(ph + 4.0) }); r.set('tail', { rot: 5 * D * sin(ph * .5 + 1) }); r.wave('tail', L ? PI / 2 : .4, .012 * (L ? 1 : .7), 17, 6);
+    const hp = r.layers[r.id('horse')].m; const run = 1 + 1.9 * leap; r.set('herd', { in: hp, dx: (L ? .012 : .007) * run * sin(ph), dy: (L ? -.006 : -.011) * run * abs(sin(ph)) }); r.wave('herd', L ? PI / 2 : .4, .006, 30, 9);
+    r.set('sleigh', { in: air, rot: 2.4 * D * sin(ph - .9), dx: dir[0] * .010 * sin(ph - .8), dy: .010 * cos(ph - .9) + (L ? 0 : -.004 * sin(ph)) }); r.set('point', { rot: 3 * D * sin(T * 1.7) }); const hat = S ? smooth(S.dur * .62, S.dur * .66, t) * (1 - smooth(S.dur * .8, S.dur * .85, t)) : 0; r.set('hat', { rot: (2 * sin(T * 2.1) - 10 * hat) * D, dy: -.016 * hat });
+    for (let i = 1; i <= 3; i++) r.set('bell' + i, { rot: (6 + 22 * bells) * D * sin(beat * TAU * 2 + i * 1.9) * (.4 + .6 * (S ? hit(S.on, t, .5) : .5)) });
+    const re = r.id('reins'); if (re >= 0) { r.layers[re].m = hp; r.layers[re].parent = r.layers[r.id('sleigh')].m; r.wave('reins', PI / 2, .004, 14, 5); }
+    const toss = S ? clamp((t - S.marks.leap) / 5.2) : 0, arc = 4 * toss * (1 - toss); r.set('bouquet', { rot: (T * 7 + 400 * ease(toss)) * D, dx: .02 * sin(T * .4), dy: .03 * sin(T * .31) - (L ? .10 : .13) * arc });   // thrown up at the leap, caught again r.set('town', { dx: -.004 * beat % 1 * 0 - .05 * sin(T * .05), dy: 0 });
   },
-  // all: the wheel, thrown hard on the first chord, comes to rest upright on the last
+  // 5 · all colours · The Great Gate: the wheel turns, each great chord lights a petal
   (r, c) => {
-    const { T, hit } = c, P = ['petalWhite', 'petalBlue', 'petalGreen', 'petalRed', 'petalYellow'], s = (c.s || 1) * (1 + .035 * hit), at = { dx: c.dx || 0, dy: c.dy || 0, sx: s, sy: s }, w = r.set('wheel', { rot: c.turn || 0, ...at });
-    for (let i = 0; i < 5; i++) { const n = r.names[P[i]]; if (!n) continue; const l = r.layers[n.id], b = c.petal ? c.petal[i] : 1, q = 1 + .06 * max(0, b - .9); l.parent = w; l.m = mul(w, about(n.pivot[0], n.pivot[1], 0, q, q)); l.gain = b; }
-    r.set('lamp', { rot: 4 * D * sin(T * 2), dx: at.dx, dy: at.dy, sx: s * (1 + .25 * hit), sy: s * (1 + .25 * hit) });
+    const { t, T, S, turn } = c; const P = ['petalWhite', 'petalBlue', 'petalGreen', 'petalRed', 'petalYellow'];
+    const at = { dx: c.dx || 0, dy: c.dy || 0, sx: c.s || 1, sy: c.s || 1 }, w = r.set('wheel', { rot: turn || 0, ...at }); for (let i = 0; i < 5; i++) { const n = r.names[P[i]]; if (!n) continue; const l = r.layers[n.id], b = c.petal ? c.petal[i] : 1, s = 1 + .012 * (b - .6); l.parent = w; l.m = mul(w, about(n.pivot[0], n.pivot[1], 0, s, s)); l.gain = b; }
+    r.set('lamp', { rot: 2 * D * sin(T * .8), dx: at.dx, dy: at.dy, sx: at.sx * (1 + .02 * sin(T * 3)), sy: at.sy * (1 + .03 * sin(T * 4.1)) });
   },
 ];

@@ -1,10 +1,11 @@
 // sound.js: one piano, one violin, one clock. No dependencies.
 //
 //   const s = new Sound({ base: '' });
-//   s.prefetch('violin'); s.prefetch('show');        // may run before the first tap
+//   s.prefetch('violin'); s.prefetch('white');       // may run before the first tap
 //   await s.unlock();                                // from a tap
 //   const plan = s.violin('Name');                   // plan[i] = {ch, i, midi, t, dur}, t in seconds after plan.at
-//   await s.play('show', { at: plan.at + plan.end - 1 });  // one track; everything about it is in s.marks()
+//   await s.play('white', { at: plan.at + plan.end + 1 });
+//   s.follow('walk1');                               // first note lands on the current cue's `next` mark
 //   each frame: s.tick(); then read s.cue s.t s.energy s.progress s.struck s.loud s.bow s.letter
 //
 // Every number a picture needs comes from the audio clock, corrected for output latency (Bluetooth too),
@@ -26,7 +27,7 @@ export function noteOf(ch) {                             // letter -> note name,
   for (const r of ROWS) { const i = r.indexOf(ch); if (i >= 0) return 'ABCDEFG'[i]; }
   return null;
 }
-export function melody(name, pace = 1, tail = 3.3) {
+export function melody(name, pace = 1) {
   const read = str => {
     const out = []; let breath = false;
     [...str].forEach((c, i) => {
@@ -56,7 +57,7 @@ export function melody(name, pace = 1, tail = 3.3) {
   const n = L.length, squeeze = n > 9 ? Math.max(0.55, 9 / n) : 1; let t = 0;
   const plan = L.map((l, j) => {
     if (l.breath) t += 0.26 * pace;
-    const last = j === n - 1, dur = last ? tail : (vowel(l, j) ? 0.98 : 0.5) * squeeze * pace * (j === n - 2 ? 1.15 : 1);
+    const last = j === n - 1, dur = last ? 3.3 : (vowel(l, j) ? 0.98 : 0.5) * squeeze * pace * (j === n - 2 ? 1.15 : 1);
     const p = { ch: l.ch, i: l.i, note: l.note, midi: l.midi, t, dur, vowel: vowel(l, j), breath: l.breath }; t += dur; return p;
   });
   plan.end = t; plan.own = own; return plan;
@@ -237,8 +238,8 @@ export class Sound {
   marks(id = this.cue) { return this.score.cues[id].marks; }
 
   // ---- the violin: consonants step into the vowel that sings, on one bow; a leap, a breath or a repeated note takes a new one; the last letter is a real bow running out
-  violin(name, { at, gain = 1, pace = 1, tail = 3.3, cents = 0 } = {}) {
-    const plan = melody(name, pace, tail); plan.at = Math.max(at ?? this.now + 0.12, this.now + 0.03); this._plan = plan;
+  violin(name, { at, gain = 1, pace = 1, cents = 0 } = {}) {
+    const plan = melody(name, pace); plan.at = Math.max(at ?? this.now + 0.12, this.now + 0.03); this._plan = plan;
     if (this.ready('violin')) this._play(plan, gain, cents); else this.prefetch('violin').then(() => { if (this._plan === plan) { if (this.now > plan.at - 0.02) plan.at = this.now + 0.08; this._play(plan, gain, cents); } });
     return plan;
   }
@@ -257,10 +258,10 @@ export class Sound {
       src.buffer = e.buffer; tone.type = 'lowpass'; tone.Q.value = 0.3; src.connect(tone).connect(g).connect(this.strings);
       const arch = 0.86 + 0.14 * Math.sin(Math.PI * Math.min(1, (q + 0.6) / bows.length)) + (w.notes.some(n => n.midi === hi) ? 0.06 : 0), A = gain * arch;
       if (w.last) {
-        const [rs, rl, stop] = R[base].L, r = rate(first.midi, base), t0 = plan.at + first.t - 0.04, len = Math.min(stop / r, first.dur), skip = stop - len * r, z = len / 3.2, end = t0 + len;   // a short tail enters later in the same bow, so its end is still the player's own
+        const [rs, rl, stop] = R[base].L, r = rate(first.midi, base), t0 = plan.at + first.t - 0.04, end = t0 + stop / r;
         pr.value = r; const before = plan[N - 2], bite = !before || Math.abs(before.midi - first.midi) > 2 || before.midi === first.midi || first.breath;
-        s.setValueAtTime(0, t0); s.linearRampToValueAtTime(A * (bite ? 1.02 : 0.9), t0 + (bite ? 0.03 : 0.1)); if (bite) s.linearRampToValueAtTime(A * 0.88, t0 + 0.14); s.linearRampToValueAtTime(A * 1.04, t0 + Math.max(0.2, 1.15 * z)); s.linearRampToValueAtTime(A * 0.8, t0 + Math.max(0.3, 1.9 * z)); s.linearRampToValueAtTime(A * 0.4, end - 0.05);
-        tone.frequency.setValueAtTime(3600, t0); tone.frequency.linearRampToValueAtTime(7000, t0 + 1.1 * z); tone.frequency.linearRampToValueAtTime(2300, end); src.start(t0, rs + e.lag + skip, rl - skip); w.end = t0 + (rl - skip) / r;
+        s.setValueAtTime(0, t0); s.linearRampToValueAtTime(A * (bite ? 1.02 : 0.9), t0 + (bite ? 0.03 : 0.1)); if (bite) s.linearRampToValueAtTime(A * 0.88, t0 + 0.14); s.linearRampToValueAtTime(A * 1.04, t0 + 1.15); s.linearRampToValueAtTime(A * 0.8, t0 + 1.9); s.linearRampToValueAtTime(A * 0.4, end - 0.05);
+        tone.frequency.setValueAtTime(3600, t0); tone.frequency.linearRampToValueAtTime(7000, t0 + 1.1); tone.frequency.linearRampToValueAtTime(2300, end); src.start(t0, rs + e.lag, rl); w.end = t0 + rl / r;
       } else {
         const [rs, rl] = R[base].H, t0 = plan.at + first.t - 0.05, z = w.notes[w.notes.length - 1], next = bows[q + 1], again = next && next.notes[0].midi === z.midi, te = plan.at + z.t + z.dur - (again ? 0.09 : 0); let r = rate(first.midi, base);
         pr.setValueAtTime(r, t0); s.setValueAtTime(A * 0.88, t0); tone.frequency.setValueAtTime(first.vowel ? 4400 : 3500, t0);

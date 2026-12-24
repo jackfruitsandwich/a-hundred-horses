@@ -9,7 +9,7 @@ layout(std140) uniform Stage {
   vec4 uView;      // picture -> clip: scale x, scale y, camera x, camera y
   vec4 uView2;     // cos, sin of the camera, one target pixel in picture units, coarse pass (1/0)
   vec4 uClock;     // time, key-ring row position, ripple rows per unit of distance, wobble amount
-  vec4 uSrc;       // sound source x y, energy gain, how late a walk is heard (1 = as late as the music)
+  vec4 uSrc;       // sound source x y, energy gain, transport on
   vec4 uDrift;     // accumulated wind x y, box x y
   vec4 uSnow;      // flake size, name on, letters used, -
   vec4 uSnowC;     // flake colour, -
@@ -17,10 +17,6 @@ layout(std140) uniform Stage {
   vec4 uTrail[12]; // pointer: x y, dx dy (already faded by age)
   vec4 uTrailN;    // count, radius, -, -
   vec4 uLet[6];    // letter progress, 24 letters
-  vec4 uLetC[24];  // their colours
-  vec4 uShock[6];  // shocks: x y age power
-  vec4 uGlyph;     // the great letter 0..1, camera zoom, ground 1 dark / 0 light, number of shocks
-  vec4 uGlyphC;    // its colour, -
 };`;
 
 export const strokeVS = (mode) => `#version 300 es
@@ -30,11 +26,11 @@ precision highp float; precision highp int; precision highp sampler2D;
 #define QV ${QV.toFixed(3)}
 #ifdef WALK
 layout(location=0) in float aI;                                                // drawing order, sorted anew while strokes travel
-uniform highp usampler2D tA, tZ, tI, tY;                                       // the stroke here, the same stroke there, its number and current, its place in the great letter
-vec2 aP, bP, aWay; vec4 aG, aC, aM, bG, bC, bM; float aId; ivec2 at;
+uniform highp usampler2D tA, tZ, tI;                                           // the stroke here, the same stroke there, its number and current
+vec2 aP, bP, aWay; vec4 aG, aC, aM, bG, bC, bM; float aId;
 vec4 bytes(uint w){ return vec4(uvec4(w, w>>8, w>>16, w>>24) & 255u); }
 void stroke(uvec4 r, out vec2 P, out vec4 G, out vec4 C, out vec4 M){ P = vec2(r.x & 65535u, r.x >> 16)/65535.; G = bytes(r.y)/255.; C = bytes(r.z)/255.; M = bytes(r.w); }
-void fetch(){ int i = int(aI+.5); ivec2 q = at = ivec2(i & 255, i >> 8); stroke(texelFetch(tA,q,0), aP,aG,aC,aM); stroke(texelFetch(tZ,q,0), bP,bG,bC,bM);
+void fetch(){ int i = int(aI+.5); ivec2 q = ivec2(i & 255, i >> 8); stroke(texelFetch(tA,q,0), aP,aG,aC,aM); stroke(texelFetch(tZ,q,0), bP,bG,bC,bM);
   uvec2 n = texelFetch(tI,q,0).rg; aId = float(n.x); aWay = (bytes(n.y).xy-128.)/127.; }
 #else
 layout(location=0) in vec2 aP; layout(location=1) in vec4 aG; layout(location=2) in vec4 aC; layout(location=3) in vec4 aM; layout(location=8) in float aId;
@@ -96,7 +92,7 @@ void main(){
 
 #ifdef WALK
   { St e = still(bP, bG, bC, bM, LB[int(bM.x+.5)], h);
-    float q = clamp(heard(key, distance(s.p, uSrc.xy)*uSrc.w).g, 0., 1.);
+    float q = clamp(heard(key, distance(s.p, uSrc.xy)).g, 0., 1.);
     fly = 4.*q*(1.-q); dab = mix(dab, int(bM.x+.5) == 30 ? 1. : 0., q);
     float a = atan(s.d.y, s.d.x), b = atan(e.d.y, e.d.x), t = a + (mod(b-a+3.14159265, 6.28318531)-3.14159265)*q;
     vec2 d = vec2(cos(t), sin(t)), way = aWay; float far = distance(s.p, e.p), one = length(way);
@@ -106,14 +102,6 @@ void main(){
     float qc = smoothstep(-.17, .17, q-(.26+.48*g.x));                          // and is dipped into its new colour at a moment of its own
     s.c = vec4(qc <= 0. ? s.c.rgb : qc >= 1. ? e.c.rgb : rgb(mix(lab(s.c.rgb), lab(e.c.rgb), qc)), mix(s.c.a, e.c.a, q));
     s.glow = mix(s.glow, e.glow, q); s.gain = mix(s.gain, e.gain, q);
-    if (uGlyph.x > 0. && la != 31) {                                            // half-way, the paint slams into one letter as large as the frame
-      vec2 yP; vec4 yG, yC, yM; stroke(texelFetch(tY, at, 0), yP, yG, yC, yM); float k = clamp(uGlyph.x*1.3-h.y*.3, 0., 1.); k = k*k*(3.-2.*k); vec2 k2 = vec2(4.*k*(1.-k));
-      if (yM.x > .5) { float ya = yG.x*(255./256.)*6.28318531, big = yM.x > 1.5 ? 1. : 0.; vec2 yd = vec2(cos(ya), sin(ya)); if (dot(yd, s.d) < 0.) yd = -yd;
-        s.p = mix(s.p, uView.zw+(yP*2.-1.)/uGlyph.y, k); s.d = normalize(mix(s.d, yd, k)+1e-4); s.ls = mix(s.ls, yG.zw*9.-10.-log2(uGlyph.y), k) + k2*vec2(.6,.1);
-        vec3 y = uGlyphC.rgb*(1.+(g.x-.5)*mix(.22,.30,big)) + (g.z-.5)*vec3(.05,-.02,-.05); s.c = mix(s.c, vec4(clamp(y,0.,1.), .96), k); s.glow = mix(s.glow, .20*uGlyph.z, k); dab *= 1.-k; }
-      else { vec2 r = s.p-uView.zw; float rl = max(length(r), 1e-3); r /= rl; vec2 rd = dot(r, s.d) < 0. ? -r : r;                         // the rest is blown outward and gives way
-        s.p += r*k*(.05+.13*h.x)/uGlyph.y; s.d = normalize(mix(s.d, rd, .9*k)+1e-4); s.ls += k*vec2(.55,.0);
-        vec3 lo = s.c.rgb*.17+vec3(.035,.03,.075), hi = mix(s.c.rgb, vec3(.965,.955,.93), .87); s.c.rgb = mix(s.c.rgb, mix(hi, lo, uGlyph.z), k); s.glow *= 1.-k; } }
   }
 #endif
 
@@ -125,18 +113,17 @@ void main(){
     float a = g.z*6.283 + T*(g.x-.5)*.9, big = pow(g.x, 3.);
     vec3 tint = mix(s.c.rgb, uSnowC.rgb, uSnowC.a)*(1. + (g.z-.5)*.10) + (g.y > .80 ? vec3(-.07,-.03,.03) : g.y < .12 ? vec3(-.01,-.05,.02) : vec3(0.));   // the picture's own strokes, scattered and a little snowed over
     St f; f.p = p; f.d = vec2(cos(a), sin(a)); f.ls = log2(uSnow.x*z*vec2(1.+1.1*big, .74+.45*big)); f.c = vec4(tint, (.62+.33*g.x)*rim.x*rim.y); f.glow = 0.; f.gain = 1.;
-    float called = 0.;
     if (nQ.w > .5 && uSnow.y > .5) {                                            // called to write a letter
-      int li = int(nQ.y+.5); called = clamp((uLet[li>>2][li&3]*1.8 - nQ.z)/.8, 0., 1.); float q = 1.-pow(1.-called, 2.6), air = 4.*q*(1.-q);
+      int li = int(nQ.y+.5); float q = clamp((uLet[li>>2][li&3]*1.35 - nQ.z)/.35, 0., 1.); q = q*q*(3.-2.*q);
       vec2 sway = vec2(sin(T*.8+h.x*6.283), cos(T*.7+h.y*6.283))*.0011;
       float t = nP.z; vec2 d = vec2(cos(t), sin(t)); if (dot(d, f.d) < 0.) d = -d;
-      vec2 to = nP.xy+sway, road = to-p; float rl = max(length(road), 1e-4); road /= rl; if (dot(road, d) < 0.) road = -road;      // in the air it is a streak, so even a snap of three frames reads as a throw
-      f.p = mix(p, to, q); f.d = normalize(mix(mix(f.d, d, q), road, air*smoothstep(.03,.15,rl)*.9)+1e-4); f.ls = mix(f.ls, vec2(nP.w, nQ.x), min(1.,q*1.6)) + air*vec2(.95,.10);
-      f.c = mix(f.c, vec4(clamp(uLetC[li].rgb*(1.+(g.x-.5)*.35),0.,1.), .93), min(1.,q*1.5));
+      f.p = mix(p, nP.xy+sway, q); f.d = normalize(mix(f.d, d, q)+1e-4); f.ls = mix(f.ls, vec2(nP.w, nQ.x), q);
+      f.c = mix(f.c, vec4(uNameC.rgb*(1.+(g.x-.5)*.35), .93), q);
     }
     float own = LA[la].pt.w > .5 ? aM.z/255. : .62*(1.-key/87.)+.38*h3(aId, 5u).x,          // drawing first, washes slip in underneath
           q = clamp((LA[la].misc.x*1.22 - own)/.22, 0., 1.);
-    q = q*q*(3.-2.*q); fly = 4.*q*(1.-q)*.6; dab = max(dab, (1.-q)*(1.-called)*.85);
+    q = q*q*(3.-2.*q); fly = 4.*q*(1.-q)*.6; float called = 0.;
+    if (nQ.w > .5 && uSnow.y > .5) { int li = int(nQ.y+.5); called = clamp((uLet[li>>2][li&3]*1.35 - nQ.z)/.35, 0., 1.); } dab = max(dab, (1.-q)*(1.-called)*.85);
     float a0 = atan(f.d.y, f.d.x), a1 = atan(s.d.y, s.d.x), t = a0 + (mod(a1-a0+3.14159265, 6.28318531)-3.14159265)*q;
     s.p = mix(f.p, s.p, q); s.d = vec2(cos(t), sin(t)); s.ls = mix(f.ls, s.ls, q); s.c = mix(f.c, s.c, q); s.glow *= q;
   }
@@ -155,12 +142,6 @@ void main(){
   if (dl > 1e-5) { drag *= min(1., .075/dl)*(.55+.9*h.y)*(int(aM.x+.5)==31 ? 0. : 1.); s.p += drag; dl = min(dl,.075)/.075; vec2 k = drag/max(length(drag),1e-6);
     if (dot(k,s.d)<0.) k=-k; s.d = normalize(mix(s.d, k, .75*dl)); s.ls += vec2(.45,-.12)*dl; }
 
-  // a shock: the ring reaches a stroke, throws it outward, it swings back past its place and settles
-  int ns = int(uGlyph.w+.5); float hit = 0.;
-  for (int i=0; i<ns; i++) { vec4 u = uShock[i]; vec2 r = q-u.xy; float dist = length(r), late = u.z-dist/2.2; if (late <= 0. || la == 31) continue; r /= max(dist, 1e-4);
-    float f = u.w*(1.-smoothstep(.42, .72, u.z))/(1.+.9*dist), k = f*exp(-late*8.)*sin(late*21.)*smoothstep(0., .05, dist), b = f*exp(-late*11.)*min(late*60., 1.);
-    s.p += r*k*(.075+.045*h.x); s.ls += vec2(.75,.12)*b; if (dot(r,s.d) < 0.) r = -r; s.d = normalize(mix(s.d, r, min(.8*b, .85))+1e-4); hit += f*exp(-late*19.)*min(late*60., 1.); }
-
   // the note arrives
   vec2 away = q-uSrc.xy; float far = length(away), e = min(heard(key, far).r*uSrc.z*s.gain, 1.3);
   float low = heard(88., far).r*uSrc.z*min(s.gain, 1.);                         // fine strokes ride on the wide ones: a low note pushes the whole skin outward
@@ -169,8 +150,7 @@ void main(){
   s.ls += vec2(.42,.34)*e;
   float lum = dot(s.c.rgb, vec3(.35,.5,.15));
   s.c.rgb = clamp(mix(vec3(lum), s.c.rgb, 1.+.35*e)*(1.+.16*e+.05*low) + .055*e, 0., 1.);
-  if (hit > 0.) s.c.rgb = 1.-(1.-s.c.rgb)*(1.-min(hit,1.3)*vec3(.62,.57,.45));
-  s.glow = min(s.glow*(1.+.9*e)+.18*min(hit,1.), 1.);
+  s.glow = min(s.glow*(1.+.9*e), 1.);
 
   float c = cos(tr), sn = sin(tr); vec2 d = vec2(s.d.x*c-s.d.y*sn, s.d.x*sn+s.d.y*c), nn = vec2(-d.y, d.x);
   vec2 sz = exp2(s.ls); float thin = uView2.z*.62; s.c.a *= min(1., sz.y/thin); sz.y = max(sz.y, thin);
@@ -182,7 +162,7 @@ void main(){
 
   // eight brushes: streak depth, dryness, raggedness, hair pitch
   float br = floor(g.y*7.999); vec4 B = br<1.?vec4(.55,.5,.16,1.):br<2.?vec4(.9,.9,.30,.8):br<3.?vec4(.35,.3,.10,1.3):br<4.?vec4(1.1,1.,.38,.7):br<5.?vec4(.7,.7,.22,1.1):br<6.?vec4(.45,.8,.26,.9):br<7.?vec4(.8,.4,.14,1.2):vec4(1.,.7,.34,1.);
-  vUV = vec4(off, 1.+1.2*e+.5*fly+.8*min(hit,1.), s.glow);
+  vUV = vec4(off, 1.+1.2*e+.5*fly, s.glow);
   vTC = vec4(off.x*sz.x*2.9+h.x, off.y*sz.y*9.6*B.w+h.y, x);
   vCol = s.c; vBr = vec4(B.xyz, smoothstep(.0014,.0045,sz.y)); vDir = vec4(d, dab, 0.);
 }`;

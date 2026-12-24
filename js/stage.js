@@ -1,185 +1,207 @@
-// The show: one track, six pictures, a cut on the beat. The painting is engine.js, the music sound.js, the edit cut.js, the motion moves.js.
+// The evening: who comes on when, where the eye goes, where the moth flies. The painting is engine.js, the music is sound.js.
 import { Engine } from './engine.js';
 import { Sound, melody } from './sound.js';
-import { MOVES, Rig, readScore, find, clamp, smooth, mix, ease, out, put } from './moves.js';
-import { SHOTS, SLOW, WIND } from './cut.js';
+import { MOVES, Rig, readScore, clamp, smooth, mix, ease, count, hit } from './moves.js';
 import { LINES, LETTER } from './words.js';
 
-const { sin, cos, abs, min, max, PI, hypot, exp, floor, round } = Math, D = PI / 180;
-const $ = q => document.querySelector(q), root = document.documentElement, BASE = new URL('..', import.meta.url).href;
-const ACT = ['white', 'blue', 'green', 'red', 'yellow', 'gate'], PAPER = ['#efece6', '#1c3fa6', '#0c5b35', '#b5201c', '#e9b61c', '#1a060c'];
-const INK = [[.16, .14, .20], [.13, .27, .80], [.03, .44, .24], [.80, .13, .11], [.86, .58, .02]];           // a letter in the colour of its picture
+const { sin, cos, abs, min, max, PI, hypot, atan2, exp, floor } = Math, D = PI / 180;
+const $ = q => document.querySelector(q), root = document.documentElement;
+const BASE = new URL('..', import.meta.url).href;
+const ACT = ['white', 'blue', 'green', 'red', 'yellow', 'gate'];
+const SEG = { white: { a: 0 }, walk1: { a: 0, b: 1 }, blue: { a: 1 }, walk2: { a: 1, b: 2 }, green: { a: 2 }, walk3: { a: 2, b: 3 }, red: { a: 3 }, walk4: { a: 3, b: 4 }, yellow: { a: 4 }, gate: { a: 4, b: 5 } };
+const PAPER = ['#efece6', '#1c3fa6', '#0c5b35', '#b5201c', '#e9b61c', '#1a060c'];
 const params = new URLSearchParams(location.search), hash = decodeURIComponent(location.hash.slice(1));
-const NAME = (hash.includes('=') ? new URLSearchParams(hash).get('for') || '' : hash === 'programme' ? '' : hash).replace(/[<>]/g, '').trim().slice(0, 22), SHOWN = NAME ? NAME[0].toUpperCase() + NAME.slice(1) : '';
+const NAME = (hash.includes('=') ? new URLSearchParams(hash).get('for') || '' : hash === 'programme' ? '' : hash).replace(/[<>]/g, '').trim().slice(0, 22);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-let E, S, SC, meta, orient, rigs = [], sec = [], hits = [], cards = [], mode = 'door', T = 0, last = 0, now = 0, plan = null, planAt = 0, afterAt = 0, running = false, ended = false, loudS = 0;
-const zero = new Float32Array(88), one = new Float32Array(88).fill(1), prog = new Float32Array(88), cam = { x: 0, y: 0, zoom: 1, rot: 0 };
+let E, S, meta, orient, rigs = [], SC = {}, mode = 'door', T = 0, last = 0, seg = null, segT = 0, plan = null, planAt = 0, afterAt = 0, asked = {}, ended = false, lineEls = [], running = false;
+const zero = new Float32Array(88), moth = { x: .3, y: -.3, vx: 0, vy: 0, a: 0, flap: 0, on: 0, seen: false }, finger = { x: 0, y: 0, at: -9, on: false }, cam = { x: 0, y: 0, zoom: 1, rot: 0 }; let loudS = 0, dimS = 0;
+
+// ------------------------------------------------------------------ places that matter, in picture units
 const PLACE = {
-  L: { window: [.6255, .2196], moon: [.54, -.347], hub: [0, 0], eye: [.067, -.138], R: .47, me: .152 },
-  P: { window: [.2265, .249], moon: [.161, -.392], hub: [0, -.09], eye: [.0265, .0533], R: .2725, me: .098 },
+  L: { window: [.6255, .2196], moon: [.54, -.347], violin: [.005, -.32], lamp: [.155, .137], city: [.66, -.33], drum: [.435, .23], chest: [.40, -.20], horse: [.66, -.33], hub: [0, 0] },
+  P: { window: [.2265, .249], moon: [.161, -.392], violin: [.03, -.17], lamp: [.0854, .1967], city: [.215, -.34], drum: [.115, .285], chest: [.12, -.20], horse: [.19, -.40], hub: [0, -.09] },
 };
-const SCENE = { white: 0, blue: 1, walk2: 1, green: 2, red: 3, yellow: 4, gate: 5 }, LAMP = { L: [.155, .137], P: [.0854, .1967] };
-const PETAL = [[0, .60], [-.60, .06], [-.34, -.56], [.38, -.54], [.60, .10]];
+// camera keys: [share of the piece, x, y, zoom]
+const CAM = {
+  L: {
+    door: [[0, 0, 0, 1.02]], white: [[0, 0, 0, 1.02], [.17, -.29, .10, 1.40], [.36, -.24, .09, 1.34], [.72, -.06, .02, 1.10], [1, 0, 0, 1.03]], walk1: [[0, 0, 0, 1.03], [1, -.04, -.10, 1.16]],
+    blue: [[0, -.04, -.10, 1.16], [.10, -.02, -.18, 1.42], [.42, .02, -.03, 1.08], [.62, .05, 0, 1.04], [.86, .34, .12, 1.42], [1, .62, .22, 2.6]], walk2: [[0, .62, .22, 2.6], [.45, .30, .14, 1.5], [1, .10, .08, 1.30]],
+    green: [[0, .10, .08, 1.30], [.13, .02, .02, 1.12], [.30, 0, 0, 1.0], [.45, .06, .02, 1.05], [.66, .10, .02, 1.30], [.84, .04, .01, 1.12], [1, 0, 0, 1.0]], walk3: [[0, 0, 0, 1], [1, -.24, .10, 1.24]],
+    red: [[0, -.24, .10, 1.24], [.22, -.16, -.03, 1.18], [.46, 0, 0, 1.04], [.75, 0, 0, 1.0], [1, 0, 0, 1.0]], walk4: [[0, 0, 0, 1], [1, -.34, -.16, 1.34]],
+    yellow: [[0, -.34, -.16, 1.34], [.12, -.36, -.17, 1.44], [.36, .10, -.12, 1.22], [.59, .02, -.02, 1.06], [1, 0, 0, 1.0]], gate: [[0, 0, 0, 1.0], [.10, 0, 0, 1.25], [.136, 0, 0, 1.75], [.27, 0, 0, 1.42], [.42, 0, 0, 1.18], [.62, 0, 0, 1.08], [.93, 0, 0, 1.0], [1, 0, 0, 1.0]], after: [[0, 0, 0, 1.0]],
+  },
+  P: {
+    door: [[0, 0, 0, 1.02]], white: [[0, 0, 0, 1.02], [.17, -.06, .20, 1.52], [.36, -.05, .19, 1.44], [.72, 0, .05, 1.12], [1, 0, 0, 1.02]], walk1: [[0, 0, 0, 1.02], [1, -.03, -.12, 1.25]],
+    blue: [[0, -.03, -.12, 1.25], [.10, -.02, -.17, 1.55], [.42, 0, -.02, 1.08], [.62, 0, 0, 1.02], [.86, .10, .14, 1.45], [1, .22, .25, 2.7]], walk2: [[0, .22, .25, 2.7], [.45, .10, .18, 1.55], [1, .04, .13, 1.35]],
+    green: [[0, .04, .13, 1.35], [.13, .01, .08, 1.18], [.30, 0, 0, 1.0], [.45, .02, .05, 1.06], [.66, .02, .10, 1.36], [.84, .01, .05, 1.14], [1, 0, 0, 1.0]], walk3: [[0, 0, 0, 1], [1, -.08, .12, 1.28]],
+    red: [[0, -.08, .12, 1.28], [.22, -.03, -.04, 1.22], [.46, 0, 0, 1.05], [.75, 0, 0, 1.0], [1, 0, 0, 1.0]], walk4: [[0, 0, 0, 1], [1, -.03, .11, 1.25]],
+    yellow: [[0, -.03, .11, 1.25], [.14, -.03, .115, 1.30], [.33, -.02, .07, 1.20], [.46, .04, -.10, 1.22], [.59, 0, -.03, 1.06], [1, 0, 0, 1.0]], gate: [[0, 0, 0, 1.0], [.10, 0, -.06, 1.35], [.136, 0, -.09, 2.0], [.27, 0, -.09, 1.55], [.42, 0, -.06, 1.25], [.62, 0, -.03, 1.1], [.93, 0, 0, 1.0], [1, 0, 0, 1.0]], after: [[0, 0, 0, 1.0]],
+  },
+};
+const WIND = { door: [.012, .030], white: [.014, .026], walk1: [.02, .04], blue: [-.010, .040], walk2: [-.01, .02], green: [.006, -.010], walk3: [.01, -.03], red: [.016, -.045], walk4: [-.05, -.02], yellow: [-.22, .03], gate: [.008, .018], after: [.006, .014] };
 
-// ------------------------------------------------------------------ reading the track
-function prepare() {
-  const c = S.score.cues.show, m = c.marks; if (Array.isArray(m.lift)) m.lift = Object.fromEntries(m.lift.map((l, i) => [m.sections[i][0], l])); m.climax ??= m.arrive - 4;
-  const beats = m.beats; SC = readScore(c); hits = m.hits.map(([t, p]) => ({ t, p })); const near = t => beats.reduce((b, x) => abs(x - t) < abs(b - t) ? x : b, beats[0]);
-  sec = m.sections.map(([id, t0, t1]) => {
-    const k = SCENE[id], lift = m.lift[id] || null, end = lift ? lift[0] + (lift[1] - lift[0]) * .12 : id === 'gate' ? m.last : t1, s = { id, k, t0, t1, lift, end: lift ? lift[0] : t1, b0: beatAt(beats, t0), shots: [], slow: !!SLOW.L[id] }; if (lift) s.keys = strikes(c.notes, lift);
-    if (id === 'walk2') { s.walk = [t0, t1]; s.steps = Array.from({ length: 88 }, () => []); for (const [t, q] of c.notes) if (t >= t0 - .02 && t < t1 - .3) s.steps[q].push(t); const u = s.steps.map((o, q) => o.length ? q : -1).filter(q => q >= 0), own = s.steps; s.steps = own.map((o, q) => o.length ? o : own[u.reduce((b, x) => abs(x - q) < abs(b - q) ? x : b, u[0])]); }
-    if (s.slow) return s; const list = SHOTS[id], sum = list.reduce((a, x) => a + x[0], 0); let q = 0, prev = t0;
-    list.forEach((x, i) => { q += x[0]; let to = i === list.length - 1 ? end : near(t0 + (end - t0) * q / sum); to = min(max(to, prev + .42), end); if (to > prev + .1) s.shots.push({ a: prev, b: to, x }); prev = to; });
-    s.shots[s.shots.length - 1].b = end; if (lift) s.shots.push({ a: end, b: t1, x: [1, 'all', 1.03, 1.0, 0, 0], calm: true }); return s;
-  });
-  cards = LINES.map(l => { const s = sec.find(q => q.id === l.in), n = l.text.split(' ').length; let a, b; if (typeof l.at[0] === 'string') { a = m[l.at[0]]; b = a + l.at[1]; } else { const e = s.lift ? s.lift[0] + .1 : l.in === 'gate' ? m.last : s.t1; a = (l.quiet ? (x => x) : near)(s.t0 + (e - s.t0) * l.at[0]); b = s.t0 + (e - s.t0) * l.at[1]; } return { l, a, b, n, step: min(.17, (b - a) * .4 / n), on: false }; });
+const key = (list, u) => { let i = 0; while (i < list.length - 2 && u > list[i + 1][0]) i++; const a = list[i], b = list[min(i + 1, list.length - 1)], f = b[0] > a[0] ? clamp((u - a[0]) / (b[0] - a[0])) : 0, k = f * f * (3 - 2 * f); return [mix(a[1], b[1], k), mix(a[2], b[2], k), exp(mix(Math.log(a[3]), Math.log(b[3]), k))]; };
+const marksOf = id => S.score.cues[id].marks;
+
+// ------------------------------------------------------------------ the great wheel
+function wheel(t) {
+  const m = marksOf('gate'); let a = -.10 + .012 * min(t, 15); const step = (x, w, d) => w * ease((t - x) / d);
+  for (const c of m.chords) a += step(c, 3.2 * D, .7); a += .075 * max(0, min(t, m.run) - m.bells) + (t > m.run ? .16 * (min(t, m.grave) - m.run) : 0);
+  for (const c of m.graveChords) a += step(c, 9 * D, 1.6); a += .022 * max(0, t - m.last); return a;
 }
-function strikes(notes, [l0, l1]) { const f = new Array(88).fill(null); for (const [t, k] of notes) if (t >= l0 - .05 && t < l1 - .1 && f[k] === null) f[k] = t; const u = f.map((x, k) => x === null ? -1 : k).filter(k => k >= 0); return f.map((x, k) => x ?? (u.length ? f[u.reduce((b, q) => abs(q - k) < abs(b - k) ? q : b, u[0])] : l0)); }
-const beatAt = (b, t) => { const i = clamp(find(b, t), 0, b.length - 2); return i + (t - b[i]) / (b[i + 1] - b[i]); };
-const section = t => { for (let i = sec.length - 1; i > 0; i--) if (t >= sec[i].t0) return sec[i]; return sec[0]; };
-const accent = (t, fall = .15) => { let v = 0; for (let i = find(hits, t); i >= 0 && t - hits[i].t < .8; i--) v = max(v, hits[i].p * exp(-(t - hits[i].t) / fall)); return v; };
-
-// ------------------------------------------------------------------ the wheel
-// faster and faster until the last chord, where it stops dead (and rocks once, like anything heavy)
-const SPIN = { slow: 1.5, fast: 17, curve: 2.1 }, windUp = () => SC.marks.last - 6.1;
-const speed = t => { const e = SC.marks.last, v = clamp((t - windUp()) / (e - windUp())); return t >= e ? 0 : SPIN.slow + (SPIN.fast - SPIN.slow) * Math.pow(v, SPIN.curve); };
-function wheel(t) { const e = SC.marks.last, a = windUp(), x = t - e; if (x >= 0) return .20 * exp(-4.2 * x) * sin(12 * x); const v = clamp((t - a) / (e - a)), n = SPIN.curve + 1; return -(SPIN.slow * (e - t) + (SPIN.fast - SPIN.slow) * (e - a) * (1 - Math.pow(v, n)) / n); }
-const petals = new Float32Array(5); function lightPetals(t) { const s = sec[sec.length - 1]; petals.fill(.92); let n = 0; for (const h of hits) { if (h.t < s.t0 - .02) continue; if (h.t > t) break; petals[n++ % 5] += .75 * h.p * exp(-(t - h.t) / .45); } if (t > SC.marks.last) petals.forEach((_, i) => petals[i] += .35 * exp(-(t - SC.marks.last) / 1.6)); return petals; }
-const hub = [0, 0]; let rolled = { dx: 0, dy: 0, s: 1, rot: 0 };
-function roll(t) { const va = innerWidth / innerHeight, asp = E.aspect, L = orient === 'L', see = L ? (va > asp ? asp / va : 1) / .985 : (va > asp ? asp : va) / .565, s = min(1, see), k = ease(t / 1.5); if (L) { const d = clamp(min(.75, va / 2) - .485 * s, 0, .29); rolled = { dx: -d * k, dy: 0, s, rot: -d * k / (.47 * s) }; } else rolled = { dx: 0, dy: -.105 * k, s: s * (1 - .14 * k), rot: 0 }; }
-
-// ------------------------------------------------------------------ poses
-const home = k => sec.find(s => s.k === k && s.id !== 'walk2');
-function pose(k, t) {
-  const r = rigs[k], s = home(k), m = SC.marks; r.reset(); if (k === 1) t = min(t, s.t1); const rel = t - s.t0, c = { t: rel, abs: t, u: rel / (s.end - s.t0), T, b: beatAt(m.beats, t) - s.b0, S: SC, hit: accent(t), loud: loudS };
-  if (k === 5) { roll(t - afterStart()); c.turn = wheel(t) + rolled.rot; c.petal = lightPetals(t); c.dx = rolled.dx; c.dy = rolled.dy; c.s = rolled.s; hub[0] = PLACE[orient].hub[0] + c.dx; hub[1] = PLACE[orient].hub[1] + c.dy; r.turn = c.turn; }
-  MOVES[k](r, c); r.layers[30].alpha = [1, 1, .45, .8, .8, .9][k]; placeMoth(r); return r;
-}
-const afterStart = () => SC.marks.last + 1.1;
-
-// ------------------------------------------------------------------ the camera
-const foc = { x: 0, y: 0, ex: .1, ey: .1, z: 0, rot: 0 };
-function focus(r, who, f) {
-  const P = PLACE[orient], L = orient === 'L', n = r.names[who]; foc.z = 0; foc.rot = 0; const set = (p, ex, ey) => { foc.x = p[0]; foc.y = p[1]; foc.ex = ex; foc.ey = ey; };
-  if (who === 'all') { set([0, 0], 1, 1); foc.z = 1; } else if (who === 'hub') { set(hub, 1, 1); foc.z = 1; }
-  else if (who === 'windowZ') { set(P.window, 1, 1); foc.z = 1; } else if (who === 'pair') { const a = r.at('tall'), b = r.at('small'), e = r.names.small.e; set([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], e[0] * 2.2, e[1] * 1.15); }
-  else if (who === 'moon') set(P.moon, P.me, P.me); else if (who === 'window') set(P.window, L ? .030 : .021, L ? .030 : .021);
-  else if (who === 'roofs') set(L ? [mix(-.55, .42, f), .20] : [mix(-.16, .14, f), .24], L ? .40 : .17, L ? .20 : .13);
-  else if (who === 'eye') set(put(r.layers[r.id('goatHead')].m, ...P.eye), L ? .085 : .055, L ? .06 : .04);
-  else if (who === 'feet') set(r.at('smallFront'), L ? .16 : .11, L ? .085 : .075); else if (who === 'foot') set(put(r.layers[r.id('walker')].m, ...r.pivot('walker')), L ? .10 : .07, L ? .06 : .05);
-  else if (who === 'bells') { const e = L ? .075 : .05; set(r.at('bell2'), e, e); }
-  else if (/^p\d$/.test(who)) { const [a, b] = PETAL[+who[1]], q = r.turn || 0, c = cos(q), s = sin(q), R = P.R * rolled.s; set([hub[0] + (a * c - b * s) * R, hub[1] + (a * s + b * c) * R], R * .42, R * .40); foc.rot = -q; }
-  else if (n) set(r.at(who), ...(n.e || [.1, .1])); return foc;
-}
-const along = (list, u) => { let i = 0; while (i < list.length - 2 && u > list[i + 1][0]) i++; const a = list[i], b = list[i + 1], f = clamp((u - a[0]) / (b[0] - a[0])), k = f * f * (3 - 2 * f); return [mix(a[1], b[1], k), mix(a[2], b[2], k), exp(mix(Math.log(a[3]), Math.log(b[3]), k))]; };
-function glide(t, s) { const [x, y, z] = along(SLOW[orient][s.id], clamp((t - s.t0) / (s.t1 - s.t0))), va = innerWidth / innerHeight, asp = E.aspect, hx = (va > asp ? asp : va) / 2 / z, hy = (va > asp ? asp / va : 1) / 2 / z; cam.x = clamp(x, -asp / 2 + hx, asp / 2 - hx); cam.y = clamp(y, -.5 + hy, .5 - hy); cam.zoom = z * (1 + .010 * loudS); cam.rot = 0; }
-function shoot(t, r, s) {
-  if (s.slow) return glide(t, s);
-  const list = s.shots; let sh = list[list.length - 1]; for (const q of list) if (t < q.b) { sh = q; break; }
-  const [, who, f0, f1, r0, r1, ox = 0, oy = 0] = sh.x, f = clamp((t - sh.a) / (sh.b - sh.a)), g = mix(f, out(f), .45), F = focus(r, who, g), va = innerWidth / innerHeight, asp = E.aspect, hx = (va > asp ? asp : va) / 2, hy = (va > asp ? asp / va : 1) / 2, fill = exp(mix(Math.log(f0), Math.log(f1), g));
-  let z = F.z ? fill : min(fill * hx / F.ex, fill * hy / F.ey), rot = mix(r0, r1, g) * D; const rush = s.k === 5 && !F.rot ? speed(t) / SPIN.fast : 0, stop = s.k === 5 && t >= SC.marks.last ? exp(-(t - SC.marks.last) / .12) : 0, age = t - sh.a, h = max(accent(t, .11), rush * rush * .8, stop), first = t - s.t0;
-  z *= 1 + .10 * exp(-age / .07) + .045 * h + .16 * stop + (first < .5 ? .16 * exp(-first / .09) : 0); rot += h * .012 * (floor(t * 4) & 1 ? 1 : -1); if (calm) rot = 0; rot += F.rot; if (sh.calm) { z = fill; rot = 0; } z = clamp(z, 1, 7.5);
-  const c = abs(cos(rot)), q = abs(sin(rot)); if (!F.rot) z = max(z, (c * hx + q * hy) / (asp / 2), (q * hx + c * hy) / .5); const vx = (c * hx + q * hy) / z, vy = (q * hx + c * hy) / z, sx = calm ? 0 : .006 * h * sin(t * 91), sy = calm ? 0 : .006 * h * cos(t * 77), lx = max(0, asp / 2 - vx), ly = max(0, .5 - vy);
-  cam.x = clamp(F.x + ox + sx, -lx, lx); cam.y = clamp(F.y + oy + sy, -ly, ly); cam.zoom = z; cam.rot = rot;
+const petals = new Float32Array(5);
+function lightPetals(t) {
+  const m = marksOf('gate'); const base = mix(.62, .86, smooth(m.ff - .1, m.ff + .5, t)) - .16 * smooth(m.bells - .5, m.bells + 2, t) * (1 - smooth(m.run, m.grave, t)) + .16 * smooth(m.grave, m.last, t); petals.fill(base);
+  const flash = (list, i, w, f) => { for (let j = list.length - 1; j >= 0; j--) if (list[j] <= t) { const d = t - list[j]; if (d > f * 5) break; const p = i(j); if (p < 0) for (let q = 0; q < 5; q++) petals[q] += w * exp(-d / f) * .8; else petals[p] += w * exp(-d / f); } };
+  flash(m.chords, j => j % 5, .55, .9); flash(m.tolls, j => (j * 2) % 5, .42, 1.1); flash(m.promenadeNotes, j => min(4, floor(j * 5 / m.promenadeNotes.length)), .62, 1.3); flash(m.graveChords, () => -1, .34, 1.6); if (t > m.last) petals.forEach((_, q) => petals[q] += .22 * exp(-(t - m.last) / 5)); return petals;
 }
 
-// ------------------------------------------------------------------ the moth is wherever you are looking
-const moth = { x: .3, y: -.3, vx: 0, vy: 0, a: 0, flap: 0, seen: false }, finger = { x: 0, y: 0, at: -9 };
-function flyMoth(dt, still, s, t) {
-  if (s.slow && T - finger.at > 1.6) {                                       // from the window to the lamp, and around it
-    const W = PLACE[orient].window, Q = LAMP[orient], L = orient === 'L', loop = (cx, cy, rx, ry, w) => [cx + rx * cos(T * w) + .3 * rx * cos(T * w * 2.3 + 1), cy + ry * sin(T * w * 1.13) + .3 * ry * sin(T * w * 1.9)]; let g;
-    if (s.id === 'walk2') { const a = ease((t - s.t0) / (s.t1 - s.t0) * 1.1); g = loop(mix(W[0], Q[0], a), mix(W[1], Q[1] - .03, a), .05, .04, 1.3); } else { const w = smooth(s.t0, SC.marks.climax, t) * (1 - smooth(SC.marks.climax, SC.marks.arrive + .5, t)), R = (L ? .115 : .075) * (1 + .9 * w); g = loop(Q[0], Q[1] - .05, R, R * .8, 1.5 + 1.4 * w); }
-    const h = min(dt, .04); moth.vx += (7.5 * (g[0] - moth.x) - 3.6 * moth.vx + 1.1 * sin(T * 7.3)) * h; moth.vy += (7.5 * (g[1] - moth.y) - 3.6 * moth.vy + 1.2 * sin(T * 8.9 + 1)) * h; moth.x += moth.vx * h; moth.y += moth.vy * h; moth.a += (clamp(moth.vx * 1.6, -.9, .9) - moth.a) * min(1, h * 6); moth.flap += h * 20; return;
-  }
-  const z = cam.zoom, w = min(E.aspect, innerWidth / innerHeight) / 2 / z, h = .5 / z; let gx = cam.x + .52 * w * cos(T * 2.3) + .2 * w * sin(T * 5.1), gy = cam.y - .30 * h + .32 * h * sin(T * 2.9); if (still) { gx = hub[0]; gy = hub[1] - .055; } if (T - finger.at < 1.6) { gx = finger.x; gy = finger.y - .02; }
-  if (!moth.seen) { moth.x = gx; moth.y = gy; moth.seen = true; } const st = min(dt, .04), k = still ? 9 : 46, c = still ? 4 : 9; moth.vx += (k * (gx - moth.x) - c * moth.vx) * st; moth.vy += (k * (gy - moth.y) - c * moth.vy) * st; moth.x += moth.vx * st; moth.y += moth.vy * st; moth.a += (clamp(moth.vx * .8, -.9, .9) - moth.a) * min(1, st * 9); moth.flap += st * (still ? 2.4 : 30);
+// ------------------------------------------------------------------ the moth: always one light ahead
+function mothGoal(id, t, dur, out) {
+  const P = PLACE[orient], L = orient === 'L', u = dur ? clamp(t / dur) : 0, q = T; let x, y, r = .02, near = 0;
+  const loop = (cx, cy, rx, ry, w) => { x = cx + rx * cos(q * w) + .3 * rx * cos(q * w * 2.3 + 1); y = cy + ry * sin(q * w * 1.13) + .3 * ry * sin(q * w * 1.9); };
+  if (id === 'white') { const w = rigs[0].at('small'); loop(w[0] + (L ? .20 : .11), w[1] - (L ? .20 : .13), .05, .035, .9); }
+  else if (id === 'walk1') { const a = ease(u); loop(mix(L ? .05 : .05, P.moon[0] - .04, a), mix(0, P.moon[1] + .05, a), .07, .05, 1.1); }
+  else if (id === 'blue') { const a = smooth(.50, .80, u); loop(mix(P.moon[0], P.window[0], a), mix(P.moon[1], P.window[1] - .02, a), mix(L ? .13 : .09, .012, a), mix(.10, .010, a), 1.0); }
+  else if (id === 'walk2') { const a = ease(u * 1.1); loop(mix(P.window[0], P.lamp[0], a), mix(P.window[1], P.lamp[1] - .03, a), .05, .04, 1.3); }
+  else if (id === 'green') { const m = SC.green.marks, w = smooth(m.build, m.climax, t) * (1 - smooth(m.settle, m.minor, t)), z = smooth(m.resolve - 3, m.resolve + 1, t); const R = (L ? .115 : .075) * (1 + .9 * w) * (1 - .55 * z); loop(P.lamp[0] - .02 * z, P.lamp[1] - .05, R, R * .8, 1.5 + 1.4 * w - .9 * z); }
+  else if (id === 'walk3') { const a = ease(u); loop(mix(P.lamp[0], L ? -.55 : -.18, a), mix(P.lamp[1], L ? .05 : .08, a), .06, .05, 1.3); }
+  else if (id === 'red') { const a = smooth(.05, .97, u); loop(mix(L ? -.45 : -.15, P.city[0] - (L ? .12 : .03), a), mix(L ? .02 : .02, P.city[1] + .06, a), .05, .05, 1.9); }
+  else if (id === 'walk4') { const a = ease(u); loop(mix(P.city[0], L ? -.2 : 0, a), mix(P.city[1], L ? -.05 : .05, a), .07, .05, 1.3); }
+  else if (id === 'yellow') { const a = smooth(.04, .34, u); loop(mix(L ? -.25 : .08, P.horse[0], a), mix(L ? -.02 : .12, P.horse[1] - .02, a), .05, .05, 1.6); if (L) x = min(x, .70); }
+  else if (id === 'gate') { const m = SC.gate.marks, a = ease(t / m.ff), z = smooth(m.grave, m.last, t), R = mix(L ? .30 : .19, .035, z); loop(mix(P.horse[0], P.hub[0], a), mix(P.horse[1], P.hub[1], a), mix(.05, R, a), mix(.05, R, a), 1.1); }
+  else if (id === 'after') { x = hub[0]; y = hub[1] - .055; near = 1; }
+  else { x = .9; y = -.7; }
+  out.x = x; out.y = y; out.near = near; return out;
 }
-let slowNow = false; function placeMoth(rig) { const size = (orient === 'L' ? .062 : .050) / (slowNow ? 1 : Math.pow(cam.zoom, .55)), f = .30 + .70 * abs(cos(moth.flap)), c = cos(moth.a), s = sin(moth.a), l = rig.layers[31], sx = size * f, sy = size * (1 - .08 * f); l.m = [c * sx, s * sx, -s * sy, c * sy, moth.x, moth.y]; l.parent = l.m; }
+const goal = { x: 0, y: 0, near: 0 };
+function flyMoth(id, t, dur, dt) {
+  mothGoal(id, t, dur, goal); let gx = goal.x, gy = goal.y;
+  const touch = T - finger.at; if (touch < 2.2 && mode !== 'after') { const k = 1 - smooth(1.2, 2.2, touch); gx = mix(gx, finger.x, k * .85); gy = mix(gy, finger.y - .02, k * .85); }   // it follows a finger for a while
+  if (!moth.seen) { moth.x = gx + .25; moth.y = gy - .35; moth.seen = true; }
+  const h = min(dt, .05), k = 7.5, c = 3.6; moth.vx += (k * (gx - moth.x) - c * moth.vx + 1.1 * sin(T * 7.3) * (1 - goal.near)) * h; moth.vy += (k * (gy - moth.y) - c * moth.vy + 1.2 * sin(T * 8.9 + 1) * (1 - goal.near)) * h; moth.x += moth.vx * h; moth.y += moth.vy * h;
+  const v = hypot(moth.vx, moth.vy), a = clamp(moth.vx * 1.6, -.9, .9) + .12 * sin(T * 2.1); moth.a += (a - moth.a) * min(1, h * 6); moth.flap += h * (goal.near ? 2.2 : 17 + 22 * min(v, 1)); moth.v = v;
+}
+const mothM = [1, 0, 0, 1, 0, 0];
+function placeMoth(rig, size) { const f = .30 + .70 * abs(cos(moth.flap)), c = cos(moth.a), s = sin(moth.a), l = rig.layers[31]; const sx = size * f, sy = size * (1 - .08 * f); l.m[0] = c * sx; l.m[1] = s * sx; l.m[2] = -s * sy; l.m[3] = c * sy; l.m[4] = moth.x; l.m[5] = moth.y; l.parent = l.m; }
 
-// ------------------------------------------------------------------ one frame of the show
-const F = { snow: { wind: [0, 0], size: .004 }, source: [0, 0], light: { x: 0, y: 0, z: .2, color: [1, .92, .74], power: 1 }, camera: cam }, lampAt = { x: 0, y: 0 };
-const boom = (k, r) => k === 0 ? r.at('small') : k === 1 ? put(r.layers[r.id('fiddler')].m, ...r.pivot('fiddler')) : k === 2 ? r.pivot('flame') : k === 3 ? r.at('drumArm') : k === 4 ? r.at('foreLow') : hub;
-function draw(t, dt, A) {
-  loudS += ((A.loud || 0) - loudS) * (1 - exp(-dt * (slowNow ? 5 : 7))); const s = section(t), after = t > afterStart(), through = s.id === 'walk2', walk = through || s.lift && t >= s.lift[0], a = s.k, b = walk ? a + 1 : null; slowNow = s.slow && !(s.lift && walk); flyMoth(dt, after, s, t); const ra = pose(a, t), rb = walk ? pose(b, t) : null; shoot(t, ra, s); if (after) { cam.x = cam.y = 0; cam.zoom = 1; cam.rot = 0; }
-  F.glyph = 0; F.walkSpeed = through || s.id === 'green' && !walk ? 1.6 : 8;
-  if (through) for (let k = 0; k < 88; k++) { let p = 0; for (const x of s.steps[k]) { if (x > t) break; const q = clamp((t - x) / .4); p += 1 - (1 - q) ** 3; } prog[k] = p / s.steps[k].length; }
-  else if (walk) { const [l0, l1] = s.lift, e = l1 - .10; for (let k = 0; k < 88; k++) { const from = l0 + .40 * (s.keys[k] - l0); prog[k] = ease((t - from) / (e - from)); } const w = l1 - l0, i0 = l0 + .08 * w, i1 = i0 + min(.42, .22 * w), o1 = l1 - .12, o0 = o1 - min(.42, .24 * w); F.glyph = smooth(i0, i1, t) * (1 - smooth(o0, o1, t)); F.glyphColor = GLYPH[a]; if (!GLYPH[a]) F.glyph = 0; }
-  F.time = T; F.a = a; F.b = b; F.progress = walk ? prog : null; F.energy = A.energy; F.loud = loudS; F.layersA = ra.layers; F.layersB = rb ? rb.layers : null; F.land = a === 0 && !walk ? ra.land : null; F.letters = a === 0 && plan && t < .5 ? spell(plan.end + t) : null; F.nameColors = INK;
-  const w = WIND[after ? 'after' : s.id]; F.snow.wind[0] = w[0]; F.snow.wind[1] = w[1]; F.snow.size = orient === 'L' ? .0042 : .0032;
-  const src = through ? [moth.x, moth.y] : walk ? [0, 0] : boom(a, ra); F.source[0] = src[0]; F.source[1] = src[1]; const k = 1 - exp(-dt * (slowNow ? 4.5 : 9)); lampAt.x += (moth.x - lampAt.x) * k; lampAt.y += (moth.y - lampAt.y) * k; F.light.x = lampAt.x; F.light.y = lampAt.y; F.light.power = [.6, 1, 1.05, 1, .75, 1.1][a] + (slowNow ? .25 * loudS : .4 * accent(t));
-  F.shocks = slowNow ? null : shocks(t, walk ? [0, 0] : src, s); F.gain = slowNow ? 1 : 1.5; F.dim = after ? .28 * smooth(0, 1.6, t - afterStart()) : 0; F.persistence = a === 5 && !walk ? .80 * smooth(.12, .9, speed(t) / SPIN.fast) : 0; F.vignette = slowNow ? .38 : a === 0 ? .25 : a === 5 ? .12 : .30; E.frame(F);
+// ------------------------------------------------------------------ one picture of the evening
+const F = { layersA: null, layersB: null, snow: { wind: [0, 0], color: null, size: .004 }, source: [0, 0], light: { x: 0, y: 0, z: .2, color: [1, .9, .7], power: 1 }, camera: cam };
+function pose(k, id, t, own, loud) {
+  const rig = rigs[k], s = SC[ACT[k]]; rig.reset(); const c = { t, T, S: s, loud: own ? loud : 0 };
+  if (k === 4) { const b = s.beats; c.beat = b ? barsAt(s.bars || b, t) + (own ? 0 : 0) : t * .9; }
+  if (k === 5) { const va = innerWidth / innerHeight, asp = E.aspect, see = orient === 'L' ? (va > asp ? asp / va : 1) / .985 : (va > asp ? asp : va) / .565; c.s = min(1, see); c.turn = id === 'after' ? wheel(s.dur) + .022 * t : wheel(t); c.petal = lightPetals(id === 'after' ? s.dur : t); if (id === 'after') { petals.forEach((v, i) => petals[i] = mix(v, .58, smooth(0, 5, t))); rollAside(t, c); } hub[0] = PLACE[orient].hub[0] + (c.dx || 0); hub[1] = PLACE[orient].hub[1] + (c.dy || 0); }
+  MOVES[k](rig, c); rig.layers[30].alpha = [1, 1, .45, .8, .8, .9][k]; placeMoth(rig, orient === 'L' ? .062 : .050); return rig;
 }
-const GLYPH = [[.12, .22, .74], null, null, [.10, .20, .78], [1, .84, .16]];                         // the letter wears the colour of the picture it is on its way to
-function shocks(t, at, s) { const o = []; for (let i = find(hits, t); i >= 0 && o.length < 5; i--) { const h = hits[i], age = t - h.t; if (age > .75) break; if (h.p < .5 && abs(h.t - s.t0) > .1) continue; const first = abs(h.t - s.t0) < .1 || abs(h.t - SC.marks.last) < .1; o.push({ x: first ? 0 : at[0], y: first ? 0 : at[1], age, power: first ? 1.2 : h.p * .75 }); } return o; }
-const A = { energy: zero, loud: 0 };
+// when all is said the wheel rolls to the side, a true roll, and leaves room for a note
+const hub = [0, 0]; function rollAside(t, c) { const k = ease((t - 2.2) / 4.8); if (orient === 'L') { const hv = min(.75, innerWidth / innerHeight / 2), d = clamp(hv - .485 * c.s, 0, .29); c.dx = -d * k; c.turn -= d * k / (.47 * c.s); } else { c.dy = -.105 * k; } c.s *= orient === 'L' ? 1 : 1 - .14 * k; }
+const barsAt = (b, t) => { if (!b.length) return t; if (t < b[0]) return (t - b[0]) / ((b[1] - b[0]) || 1); let l = 0, r = b.length; while (l < r) { const m = (l + r) >> 1; if (b[m] <= t) l = m + 1; else r = m; } const i = l - 1; const d = i + 1 < b.length ? b[i + 1] - b[i] : b[i] - b[i - 1]; return i + min(1, (t - b[i]) / d) + (i + 1 < b.length ? 0 : max(0, (t - b[i]) / d - 1) * .0); };
+
+function draw(id, t, dt, A) {
+  const cue = SC[id], dur = cue ? cue.dur : 1, g = SEG[id] || { a: 5 }, landed = cue && cue.marks.landed; let a = g.a, b = g.b ?? null; if (id === 'gate' && t > landed + .02) { a = 5; b = null; } if (id === 'after') { a = 5; b = null; }
+  loudS += ((A.loud || 0) - loudS) * (1 - exp(-dt * 5)); flyMoth(id, t, dur, dt);
+  const own = b === null, ra = pose(a, id, own ? t : SC[ACT[a]].dur, own, loudS), rb = b === null ? null : pose(b, id, id === 'gate' ? t : 0, id === 'gate', loudS);
+  F.time = T; F.a = a; F.b = b; F.progress = b === null ? null : A.progress; F.energy = A.energy; F.loud = loudS; F.layersA = ra.layers; F.layersB = rb ? rb.layers : null; F.land = null; F.letters = null;
+  if (id === 'white') { F.land = ra.land; F.land[30] = 1; F.land[31] = smooth(2, 5, t); if (A.letters) F.letters = A.letters; } else if (a === 0) F.land = null;
+  const w = WIND[id] || WIND.after; const gust = id === 'yellow' ? 1 + 1.5 * smooth(cue.marks.leap - .2, cue.marks.leap + 1.5, t) : 1; F.snow.wind[0] = w[0] * gust; F.snow.wind[1] = w[1]; F.snow.size = orient === 'L' ? .0042 : .0032;
+  // where the note is played
+  const P = PLACE[orient]; let src = hub; if (b !== null) src = [moth.x, moth.y]; else if (a === 0) src = ra.at('small'); else if (a === 1) src = P.violin; else if (a === 2) src = P.lamp; else if (a === 3) src = P.drum; else if (a === 4) src = ra.at('horse'); F.source[0] = src[0]; F.source[1] = src[1];
+  aim(F.light, moth.x, moth.y, .20, [.55, 1, 1.05, 1, .75, 1.1][a] + .25 * loudS, dt);
+  // the eye
+  const k = key(CAM[orient][id] || CAM[orient].after, clamp(t / dur)); let z = k[2] * (1 + (calm ? 0 : .010 * loudS)), x = k[0] + (calm ? 0 : .004 * sin(T * .23)), y = k[1] + (calm ? 0 : .004 * sin(T * .19 + 1));
+  if (id === 'gate' && b === null && !calm) z *= 1 + .012 * hit(cue.chordList, t, .5) + .02 * hit(cue.graveList, t, .7);
+  const asp = E.aspect, va = innerWidth / innerHeight, hx = (va > asp ? asp : va) / 2 / z, hy = (va > asp ? asp / va : 1) / 2 / z; cam.x = clamp(x, -asp / 2 + hx, asp / 2 - hx); cam.y = clamp(y, -.5 + hy, .5 - hy); cam.zoom = z; cam.rot = 0;
+  const dim = id === 'after' ? mix(.12, .30, smooth(0, 5, t)) : id === 'gate' ? .22 * smooth(2, 12, t) * (1 - smooth(cue.marks.ff - .1, cue.marks.ff + .7, t)) + .12 * smooth(cue.marks.last + 3, cue.marks.ring, t) : 0; F.dim = dim; F.vignette = a === 0 ? .34 : a === 5 ? .15 : .38;
+  F.persistence = 0; E.frame(F);
+}
+const lamp = { x: 0, y: -.1, z: .3, p: .5 }; function aim(l, x, y, z, p, dt) { const k = 1 - exp(-dt * 4.5); lamp.x += (x - lamp.x) * k; lamp.y += (y - lamp.y) * k; lamp.z += (z - lamp.z) * k; lamp.p += (p - lamp.p) * k; l.x = lamp.x; l.y = lamp.y; l.z = lamp.z; l.power = lamp.p; }
+const A = { energy: zero, progress: zero, loud: 0, letters: null };
 
 // ------------------------------------------------------------------ the door and the name
-const letters = new Float32Array(24), dF = { a: 0, b: null, progress: null, energy: zero, loud: 0, land: new Float32Array(32), snow: { wind: WIND.door, size: .004 }, source: [0, 0], light: { x: 0, y: -.1, z: .3, color: [1, .95, .85], power: .5 }, camera: { x: 0, y: 0, zoom: 1.02, rot: 0 }, dim: 0, vignette: .30, nameColors: INK, glyph: 0 };
-const box = () => orient === 'L' ? { x: 0, y: 0, w: 1.18, h: .46 } : { x: 0, y: -.02, w: .40, h: .30 };
-function spell(t) { letters.fill(0); if (!plan) return letters; plan.forEach((p, j) => { letters[p.i] = smooth(p.t - .10, p.t + .10, t) * (1 - smooth(plan.end + .0 + j * .02, plan.end + .30 + j * .02, t)); }); [...SHOWN].forEach((c, i) => { if (!plan.some(p => p.i === i)) letters[i] = min(...[i - 1, i + 1].map(q => letters[q] ?? 1)); }); return letters; }
-function drawDoor(t) {
-  const r = rigs[0]; r.reset(); r.layers[31].alpha = 0; dF.time = T; dF.layersA = r.layers; dF.letters = null; dF.shocks = null; dF.snow.size = orient === 'L' ? .0042 : .0032; dF.light.x = .5 * sin(T * .5); let z = 1.02, rot = 0;
-  if (plan) { dF.letters = spell(t); const o = [], W = box().w, n = plan.length; plan.forEach((p, j) => { const age = t - p.t; if (age < 0) return; z += (orient === 'L' ? .035 : .012) + .07 * exp(-age / .08); rot += (j & 1 ? 1 : -1) * .035 * exp(-age / .12); if (age < .75) o.push({ x: W * ((j + .5) / n - .5) * .9, y: 0, age, power: .8 }); }); dF.shocks = o; dF.snow.wind = WIND.name; }
-  dF.camera.zoom = z; dF.camera.rot = calm ? 0 : rot; E.frame(dF);
+const letters = new Float32Array(24), dF = { a: 0, b: null, progress: null, energy: zero, loud: 0, land: new Float32Array(32), layersA: null, letters: null, snow: { wind: WIND.door, size: .004 }, source: [0, 0], light: { x: 0, y: -.1, z: .3, color: [1, .95, .85], power: .5 }, camera: { x: 0, y: 0, zoom: 1.02, rot: 0 }, dim: 0, vignette: .34 };
+function drawDoor(t, dt = 1 / 60) {
+  const r = rigs[0]; r.reset(); r.layers[31].alpha = 0; dF.time = T; dF.layersA = r.layers; dF.letters = null; dF.energy = zero; aim(dF.light, .5 * sin(T * .21), -.15 + .2 * sin(T * .17), .3, .5, dt); dF.snow.size = orient === 'L' ? .0042 : .0032;
+  if (plan) dF.letters = spell(t);
+  E.frame(dF);
 }
+function spell(t) { for (let i = 0; i < 24; i++) letters[i] = 0; const n = plan.length; plan.forEach((p, j) => { letters[p.i] = smooth(p.t - .28, p.t + .42, t) * (1 - smooth(plan.end + .2 + j * .07, plan.end + 1.7 + j * .07, t)); }); [...shown].forEach((c, i) => { if (!plan.some(p => p.i === i)) letters[i] = min(...[i - 1, i + 1].map(q => letters[q] ?? 1)); }); return letters; }
+const shown = NAME || '';
 
-// ------------------------------------------------------------------ captions: one word at a time, on the beat
-function placeQuiet() { const asp = E.aspect, va = innerWidth / innerHeight, k = va > asp ? innerWidth / asp : innerHeight, w = innerWidth, h = innerHeight, m = max(18, w * .035); for (const c of cards) if (c.l.quiet && c.el) { const [x, y, d] = c.l[orient], pw = min(d * k, w - 2 * m); c.el.style.width = pw + 'px'; c.el.style.left = clamp(w / 2 + x * k, m, max(m, w - m - pw)) + 'px'; c.el.style.top = clamp(h / 2 + y * k, h * .05, h * .90) + 'px'; } }
-function buildLines() { const host = $('#words'); host.textContent = ''; for (const c of cards) { const p = document.createElement('p'); p.className = (c.l.quiet ? 'quiet ' : 'line ') + c.l.in + (c.l.big ? ' big' : ''); c.el = p; c.w = c.l.text.split(' ').map(w => { const e = document.createElement('span'); e.textContent = w; p.append(e, ' '); return e; }); if (c.l.quiet) c.w.forEach((e, i) => e.style.transitionDelay = i * 85 + 'ms'); host.append(p); } placeQuiet(); }
-function speak(t) { for (const c of cards) { const on = t >= c.a && t < c.b; if (on !== c.on) { c.on = on; c.el.classList.toggle('on', on); if (on) $('#spoken').textContent = c.l.text; else c.w.forEach(e => e.classList.remove('in')); } if (on) c.w.forEach((e, i) => { if (c.l.quiet || t >= c.a + i * c.step) e.classList.add('in'); }); } }
+// ------------------------------------------------------------------ words on the painting
+function placeLines() { const asp = E.aspect, va = innerWidth / innerHeight, s = va > asp ? innerWidth / asp : innerHeight, w = innerWidth, h = innerHeight, m = max(18, w * .035);
+  for (const e of lineEls) { const [x, y, wd, al] = e.l[orient], n = e.el; let px = w / 2 + x * s, pw = min(wd * s, w - 2 * m); n.className = 'line on-' + e.l.cue + ' ' + e.l.ink + (e.l.big ? ' big' : '') + ' ' + al + (e.on ? ' on' : '');
+    if (al === 'center') px = (w - pw) / 2; px = clamp(px, m, max(m, w - m - pw)); n.style.left = px + 'px'; n.style.width = pw + 'px'; n.style.top = clamp(h / 2 + y * s, h * .05, h * .90) + 'px'; } }
+function buildLines() { const box = $('#words'); box.textContent = ''; lineEls = LINES.map(l => { const el = document.createElement('p'); let i = 0; l.text.split('\n').forEach((row, r) => { if (r) el.append(document.createElement('br')); for (const w of row.split(' ')) { const s = document.createElement('span'); s.textContent = w; s.style.transitionDelay = i++ * 85 + 'ms'; el.append(s, ' '); } }); box.append(el); return { l, el, on: false }; }); placeLines(); }
+const when = (v, id) => { if (typeof v === 'number') return v; const m = /^(\w+)([+-][\d.]+)?$/.exec(v), k = SC[id].marks[m[1]]; return (Array.isArray(k) ? k[0] : k ?? SC[id].dur) + (+m[2] || 0); };
+function speak(id, t) { let said = ''; for (const e of lineEls) { const on = e.l.cue === id && t >= (id === 'after' ? e.l.t[0] : when(e.l.t[0], id)) && t < (id === 'after' ? e.l.t[1] : when(e.l.t[1], id)); if (on !== e.on) { e.on = on; e.el.classList.toggle('on', on); if (on) $('#spoken').textContent = e.l.text.replace(/\n/g, ' '); } } }
 
 // ------------------------------------------------------------------ the running of it
-const PACE = { pace: .58, tail: 1.2 };
-async function ready() { await Promise.all([S.prefetch('violin'), S.prefetch('show'), ...ACT.map((_, k) => E.load(k))]); }
+const follows = { white: 'walk1', walk1: 'blue', blue: 'walk2', walk2: 'green', green: 'walk3', walk3: 'red', red: 'walk4', walk4: 'yellow', yellow: 'gate' };
+function ask(id) { const g = SEG[id]; if (!g) return; E.load(g.a); if (g.b != null) E.load(g.b); S.prefetch(id).catch(() => {}); }
 async function begin() {
-  if (mode !== 'door' || running) return; running = true; root.classList.add('playing'); root.classList.remove('door'); await S.unlock(); if (params.has('mute')) S.mute(true); await ready();
-  E.setName(SHOWN || 'Chagall', 'Caveat', box()); plan = S.violin(SHOWN || '', { at: S.now + .35, ...PACE }); planAt = plan.at; if (params.has('from')) return go(+params.get('from') || params.get('from')); await S.play('show', { at: plan.at + plan.end }); mode = 'name'; wake();
+  if (mode !== 'door' || running) return; if (params.has('from')) { const [id, t] = params.get('from').split(','); if (SEG[id]) return go(id, +t || 0); }   // ?from=gate,100 starts later
+  running = true; root.classList.add('playing'); root.classList.remove('door'); await S.unlock(); if (params.has('mute')) S.mute(true); S.prefetch('violin'); S.prefetch('white'); ask('walk1');
+  spellOut();
+  await Promise.all([S.prefetch('violin'), S.prefetch('white'), E.load(0)]).catch(() => {}); plan = S.violin(shown || '', { at: S.now + 1.1 }); planAt = plan.at; mode = 'name'; const v = await S.play('white', { at: plan.at + plan.end + .9 }); wake();
 }
-async function go(where = 0) {
-  running = true; await S.unlock(); if (params.has('mute')) S.mute(true); root.classList.add('playing'); root.classList.remove('door', 'after', 'ended'); $('#letter').classList.remove('on'); scrollTo({ top: 0, behavior: 'instant' }); S.stop(.15); ended = false; await ready(); const q = typeof where === 'number' ? where : (sec.find(s => s.id === where) || sec[0]).t0;
-  if (where === 0 || where === 'name') { E.setName(SHOWN || 'Chagall', 'Caveat', box()); plan = S.violin(SHOWN || '', { at: S.now + .5, ...PACE }); planAt = plan.at; await S.play('show', { at: plan.at + plan.end }); mode = 'name'; } else { plan = null; await S.play('show', { at: S.now + .2, offset: max(0, q - .02) }); mode = 'show'; now = q; } cards.forEach(c => { c.on = false; c.el.classList.remove('on'); }); wake();
+async function go(id, from = 0) {                                            // jump to any part of the evening
+  await S.unlock(); if (params.has('mute')) S.mute(true); running = true; root.classList.add('playing'); root.classList.remove('door', 'after', 'ended'); $('#letter').classList.remove('on'); scrollTo({ top: 0, behavior: 'smooth' }); S.stop(.5); plan = null; asked = {}; const g = SEG[id]; await Promise.all([E.load(g.a), g.b != null ? E.load(g.b) : 0, S.prefetch(id)]); await S.play(id, { at: S.now + .6, offset: from }); mode = 'show'; seg = id; segT = 0; lineEls.forEach(e => { e.on = false; e.el.classList.remove('on'); }); wake(); if (follows[id]) ask(follows[id]);
 }
-const again = () => go(0);
+function finish() { mode = 'after'; afterAt = S.clock; ended = false; root.classList.add('after'); try { localStorage.setItem('seen', '1'); } catch {} plan = S.violin(shown || '', { at: S.now + 9.5, pace: 1.12 }); }
+
 function frame(ms) {
-  requestAnimationFrame(frame); const n = ms / 1000, dt = min(.1, max(0, n - last)); last = n; if (document.hidden) return; if (S.paused && mode !== 'door') return; T += dt; if (scrollY > innerHeight * .98) return; if (mode === 'door') return drawDoor(0);
-  S.tick(); const v = S._voices.find(q => q.id === 'show'), t = v ? S.clock - v.t0 : null;
-  if (mode === 'name') { if (t === null || t < 0) return drawDoor(S.clock - planAt); mode = 'show'; moth.seen = false; }
-  if (t !== null && t >= 0) now = t; else now += dt; A.energy = S.energy; A.loud = S.loud; draw(now, dt, A); speak(now); tint(section(now).k);
-  if (!ended && now > afterStart()) { ended = true; root.classList.add('after', 'ended'); $('#letter').classList.add('on'); try { localStorage.setItem('seen', '1'); } catch {} S.violin(SHOWN || '', { at: S.now + max(.2, SC.marks.ring - now), pace: .95, tail: 2.6 }); }
+  requestAnimationFrame(frame); const now = ms / 1000, dt = min(.1, max(0, now - last)); last = now; if (document.hidden) return;
+  if (S.paused && mode !== 'door') { if (!E.stats.settled) return; T += dt * .0; return; } T += dt;
+  if (scrollY > innerHeight * .98) return;                                   // the programme covers the picture
+  if (mode === 'door') return drawDoor(0, dt);
+  S.tick();
+  if (mode === 'name') { if (S.cue === 'white' && S.t >= 0 && S._voices.some(v => v.id === 'white' && S.clock >= v.t0)) { mode = 'show'; seg = 'white'; moth.seen = false; } else { const t = S.clock - planAt; return drawDoor(t, dt); } }
+  if (mode === 'show') {
+    if (S.cue) { seg = S.cue; segT = S.t; } const id = seg, t = segT, m = SC[id].marks, nx = follows[id];
+    if (nx && !asked[nx] && t > 4) { asked[nx] = 1; ask(nx); } if (nx && asked[nx] !== 2 && t > m.next - 2.4 && S.ready(nx)) { asked[nx] = 2; S.follow(nx); }
+    if (id === 'gate' && t > m.ring) return finish(), draw('gate', t, dt, A);
+    A.energy = S.energy; A.progress = S.progress; A.loud = S.loud; const since = S.clock - planAt; A.letters = id === 'white' && plan && since < plan.end + 4 ? spell(since) : null; draw(id, t, dt, A); speak(id, t); tint(id, t); return;
+  }
+  const t = S.clock - afterAt; A.energy = S.energy; A.loud = 0; draw('after', t, dt, A); speak('after', t);
+  if (!ended && plan && S.clock > plan.at + plan.end - 2.4) { ended = true; $('#letter').classList.add('on'); root.classList.add('ended'); }
 }
-let tinted = -1; function tint(k) { if (k !== tinted) { tinted = k; root.style.setProperty('--paper', PAPER[k]); $('meta[name=theme-color]').content = PAPER[k]; } }
+let tinted = -1; function tint(id, t) { const g = SEG[id], k = g.b != null && t > SC[id].dur * .5 ? g.b : g.a; if (k !== tinted) { tinted = k; root.style.setProperty('--paper', PAPER[k]); $('meta[name=theme-color]').content = PAPER[k]; document.querySelectorAll('#stars button').forEach((b, i) => b.setAttribute('aria-current', i === k)); } }
 
 // ------------------------------------------------------------------ hands
-let idle = 0; function wake() { root.classList.add('awake'); clearTimeout(idle); idle = setTimeout(() => root.classList.remove('awake'), 1800); }
+let idle = 0; function wake() { root.classList.add('awake'); clearTimeout(idle); idle = setTimeout(() => root.classList.remove('awake'), 2600); }
+function pic(e) { const p = E.fromScreen(e.clientX, e.clientY); return Array.isArray(p) ? p : [p.x, p.y]; }
 function hands(c) {
-  const at = e => { const p = E.fromScreen(e.clientX, e.clientY); finger.x = p.x; finger.y = p.y; finger.at = T; };
-  addEventListener('pointermove', e => { if (e.pointerType === 'mouse') wake(); if (e.target.closest && e.target.closest('#programme')) return; at(e); E.pointer(e.clientX, e.clientY, e.buttons > 0, T); }, { passive: true });
-  c.addEventListener('pointerdown', e => { at(e); E.pointer(e.clientX, e.clientY, true, T); wake(); }); addEventListener('pointerup', e => E.pointer(e.clientX, e.clientY, false, T));
-  addEventListener('keydown', e => { if (e.target.closest('input,textarea,pre')) return; if (e.key === ' ' && mode !== 'door') { e.preventDefault(); toggle(); } else if (e.key === 'm') sound(); });
+  addEventListener('pointermove', e => { if (e.pointerType === 'mouse') wake(); if (e.target.closest && e.target.closest('#programme')) return; const [x, y] = pic(e); finger.x = x; finger.y = y; finger.at = T; E.pointer(e.clientX, e.clientY, e.buttons > 0, T); }, { passive: true });
+  c.addEventListener('pointerdown', e => { const [x, y] = pic(e); finger.x = x; finger.y = y; finger.at = T; E.pointer(e.clientX, e.clientY, true, T); wake(); }); addEventListener('pointerup', e => E.pointer(e.clientX, e.clientY, false, T));
+  addEventListener('keydown', e => { if (e.target.closest('input,textarea,pre')) return; if (e.key === ' ' && mode !== 'door') { e.preventDefault(); toggle(); } else if (mode !== 'door' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { const k = SEG[seg || 'white'].a, n = clamp(k + (e.key === 'ArrowRight' ? 1 : -1), 0, 5); go(ACT[n]); } else if (e.key === 'm') sound(); });
 }
 function toggle() { if (S.paused) S.resume(); else S.pause(); root.classList.toggle('paused', S.paused); $('#pause').setAttribute('aria-label', S.paused ? 'Continue' : 'Pause'); wake(); }
 function sound() { S.mute(!S.muted); root.classList.toggle('muted', S.muted); $('#mute').setAttribute('aria-label', S.muted ? 'Sound on' : 'Sound off'); wake(); }
-const fit = () => root.style.setProperty('--h', innerHeight + 'px'), facing = () => innerWidth / innerHeight < .85 ? 'P' : 'L';
-// what the paint says on its way: the town snores, the horse has a name, and then her other name. In and out of the green room it says nothing.
-function glyphs() { E.setGlyphs && E.setGlyphs([{ text: 'zzz', font: 'Arial, Helvetica, sans-serif', grow: .35 }, null, null, 'HOPPER', 'H100'], 'Caveat'); }
-async function turn(o) { orient = root.dataset.orient = o; E.setOrient(o); rigs = ACT.map((_, k) => new Rig(meta.scenes[k][o], o)); moth.seen = false; placeQuiet(); await Promise.all(ACT.map((_, k) => E.load(k))); glyphs(); if (mode === 'name' || mode === 'door') E.setName(SHOWN || 'Chagall', 'Caveat', box()); }
 
-async function open() {
-  root.classList.add('door'); const c = $('#painting'); fit(); orient = root.dataset.orient = facing(); S = new Sound({ base: BASE });
-  LETTER.lines.forEach((t, i) => { const p = document.createElement('p'); p.textContent = t.replace('{name}', NAME.toLowerCase()).trim(); p.style.transitionDelay = .25 + i * .55 + 's'; $('#letter').append(p); }); const sg = document.createElement('p'); sg.className = 'sign'; sg.textContent = LETTER.sign; sg.style.transitionDelay = .25 + LETTER.lines.length * .55 + 's'; $('#letter').append(sg);
-  const [m, , eng] = await Promise.all([fetch(BASE + 'data/scenes.json').then(r => r.json()), S.load(), Engine.create(c, { base: BASE, orient }).catch(e => (console.warn(e), null)), document.fonts.load('700 60px Caveat', (SHOWN || 'Chagall') + 'HOPER100').catch(() => {})]); meta = m; E = eng;
-  if (!E) { root.classList.add('still'); $('#door p').textContent = 'This browser cannot paint. Please open the link in a newer Safari, Chrome or Firefox.'; return; }
-  rigs = ACT.map((_, k) => new Rig(m.scenes[k][orient], orient)); prepare(); await E.load(0); if (!params.has('still')) { rigs[0].reset(); await E.calibrate({ ...dF, time: 0, layersA: rigs[0].layers }).catch(() => {}); } glyphs(); buildLines(); hands(c);
-  let wide = innerWidth; addEventListener('resize', () => { if (root.classList.contains('ended') && innerWidth === wide) return; wide = innerWidth; fit(); E.resize(); const o = facing(); if (o !== orient) turn(o); placeQuiet(); });
-  $('#begin').addEventListener('click', begin); $('#pause').addEventListener('click', toggle); $('#mute').addEventListener('click', sound); document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go === 'name' ? 0 : b.dataset.go))); S.onstate = s => root.classList.toggle('asleep', s !== 'running' && !S.paused && mode !== 'door'); try { if (localStorage.getItem('seen') || hash === 'programme') root.classList.add('seen'); } catch {}
-  root.classList.add('ready'); ready().catch(() => {}); if (!params.has('still')) requestAnimationFrame(frame); window.__ready = true;
+// the picture is exactly as tall as what the browser leaves free; a phone may be turned at any moment
+const fit = () => root.style.setProperty('--h', innerHeight + 'px'), facing = () => innerWidth / innerHeight < .85 ? 'P' : 'L';
+async function turn(o) {
+  orient = root.dataset.orient = o; E.setOrient(o); rigs = ACT.map((_, k) => new Rig(meta.scenes[k][o], o)); moth.seen = false; const g = mode === 'after' ? { a: 5 } : SEG[seg] || { a: 0 };
+  await E.load(g.a); if (g.b != null) await E.load(g.b); if (mode === 'name') spellOut(); if (follows[seg]) ask(follows[seg]);
 }
+const spellOut = () => E.setName(shown || 'Chagall', 'Caveat', orient === 'L' ? { x: 0, y: 0, w: 1.05, h: .30 } : { x: 0, y: -.04, w: .46, h: .22 });
+async function open() {
+  root.classList.add('door'); const c = $('#painting'); fit(); orient = root.dataset.orient = facing(); S = new Sound({ base: BASE }); const say = LETTER.lines.map(t => { const p = document.createElement('p'); p.textContent = t; return p; }), sg = document.createElement('p'); sg.className = 'sign'; sg.textContent = LETTER.sign; $('#letter').append(...say, sg);
+  const [m, , eng] = await Promise.all([fetch(BASE + 'data/scenes.json').then(r => r.json()), S.load(), Engine.create(c, { base: BASE, orient }).catch(e => (console.warn(e), null)), document.fonts.load('700 60px Caveat', shown || 'Chagall').catch(() => {})]); meta = m; E = eng;
+  if (!E) { root.classList.add('still'); $('#door p').textContent = 'This browser cannot paint. Please open the link in a newer Safari, Chrome or Firefox.'; return; }
+  rigs = ACT.map((_, k) => new Rig(m.scenes[k][orient], orient)); for (const [id, q] of Object.entries(S.score.cues)) { const r = SC[id] = readScore(q); r.beats = r.marks.beats; r.bars = r.marks.bars; } const g = SC.gate; g.chordList = g.marks.chords.map(t => ({ t, vel: 90 })); g.graveList = g.marks.graveChords.map(t => ({ t, vel: 90 })); g.beats = null;
+  await E.load(0); if (!params.has('still')) { const r = rigs[0]; r.reset(); await E.calibrate({ ...dF, time: 0, layersA: r.layers }).catch(() => {}); } buildLines(); hands(c); let wide = innerWidth; addEventListener('resize', () => { if (root.classList.contains('ended') && innerWidth === wide) return; wide = innerWidth; fit(); E.resize(); const o = facing(); if (o !== orient) turn(o); placeLines(); });
+  $('#begin').addEventListener('click', begin); $('#pause').addEventListener('click', toggle); $('#mute').addEventListener('click', sound); document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go))); S.onstate = s => root.classList.toggle('asleep', s !== 'running' && !S.paused && mode !== 'door'); try { if (localStorage.getItem('seen') || hash === 'programme') root.classList.add('seen'); } catch {}
+  root.classList.add('ready'); S.prefetch('violin').catch(() => {}); S.prefetch('white').catch(() => {}); if (!params.has('still')) requestAnimationFrame(frame); window.__ready = true;
+}
+if (!NAME) $('#cipher').innerHTML = '<b>The violin plays nothing but a name,</b> spelled with the cipher Ravel used for Haydn. Tonight it is Chagall’s. It is the first sound and the last.';
 for (const p of document.querySelectorAll('.ride pre')) { const b = document.createElement('button'), code = p.textContent; b.type = 'button'; b.textContent = 'copy'; b.onclick = async () => { try { await navigator.clipboard.writeText(code); b.textContent = 'copied'; } catch { getSelection().selectAllChildren(p); b.textContent = 'selected'; } setTimeout(() => b.textContent = 'copy', 1800); }; p.append(b); }
-{ const n = melody(NAME || ''), notes = n.map(x => x.note), el = $('#cipher i'); if (el) el.textContent = notes.join(' '); if (!NAME) $('#cipher b').textContent = 'The violin plays nothing but a name.'; if (n.length === 5 && [...new Set(notes)].sort().join('') === 'ABDEG') $('#five').hidden = false; }
-// for the workshop: any moment without sound, exactly reproducible
-const eB = new Float32Array(88);
-window.__at = async (t, warm = .7) => { mode = 'test'; root.classList.remove('door'); root.classList.add('playing'); await Promise.all(ACT.map((_, k) => E.load(k))); const c = S.score.cues.show, en = u => { eB.fill(0); for (const [s, k, v] of c.notes) { if (s > u) break; const x = (v / 100) * exp(-(u - s) / max(.24, 1.9 * 2 ** (-k / 22))); if (x > eB[k]) eB[k] = min(1, x); } A.energy = eB; A.loud = c.loud[clamp(floor(u * c.loudHz), 0, c.loud.length - 1)] / 255; }; T = 100 + t - warm; const n = max(1, round(warm * 40)); for (let i = 0; i <= n; i++) { const u = max(0, t - warm + warm * i / n); en(u); T += warm / n; draw(u, warm / n, A); } speak(t); tint(section(t).k); if (t > afterStart()) { root.classList.add('after', 'ended'); $('#letter').classList.add('on'); } };
-window.__name = t => { mode = 'test'; root.classList.remove('door'); root.classList.add('playing'); plan = melody(SHOWN, PACE.pace, PACE.tail); E.setName(SHOWN || 'Chagall', 'Caveat', box()); for (let i = 0; i < 8; i++) { T += 1 / 40; drawDoor(t - (7 - i) / 40); } };
-window.__state = () => ({ mode, t: +now.toFixed(2), sec: sec.length ? section(now).id : '', ctx: S.ctx && S.ctx.state, fps: round(E.stats.fps), scale: E.stats.scale, ended, seg: '', voices: S._voices.map(v => v.id) }); window.__go = go; window.__sec = () => sec;
+// for the workshop: any moment of the evening without sound, exactly reproducible
+const eB = new Float32Array(88), pB = new Float32Array(88);
+window.__show = async (id, t, wall = null, warm = 1.2) => { mode = 'test'; root.classList.remove('door'); root.classList.add('playing'); const g = SEG[id] || { a: 5 }; await E.load(g.a); if (g.b != null) await E.load(g.b); $('#words').style.display = '';
+  const at = u => { const c = S.score.cues[id]; eB.fill(0); if (c) for (const [s, k, v, d] of c.notes) { if (s > u) break; const x = (v / 100) * exp(-(u - s) / max(.24, 1.9 * 2 ** (-k / 22))); if (x > eB[k]) eB[k] = min(1, x); } A.energy = eB; if (c) { S.progressAt(id, u, pB); A.progress = pB; const L = c.loud, i = clamp(floor(u * c.loudHz), 0, L.length - 1); A.loud = L[i] / 255; } };
+  T = (wall ?? t + 100) - warm; const n = max(1, Math.round(warm * 30)); moth.seen = false; for (let i = 0; i <= n; i++) { const u = max(0, t - warm + warm * i / n); at(u); T += warm / n; draw(id, u, warm / n, A); } speak(id, t); tint(id in SEG ? id : 'gate', t); if (id === 'after') { $('#letter').classList.add('on'); root.classList.add('after', 'ended'); } };
+window.__name = async (text, t) => { mode = 'test'; root.classList.remove('door'); plan = melody(text); E.setName(text, 'Caveat', orient === 'L' ? { x: 0, y: 0, w: 1.05, h: .30 } : { x: 0, y: -.04, w: .46, h: .22 }); for (let i = 0; i < 20; i++) { T += 1 / 30; drawDoor(t); } };
+window.__state = () => ({ ctx: S.ctx && S.ctx.state, clock: +S.clock.toFixed(2), mode, seg, t: +segT.toFixed(2), cue: S.cue, voices: S._voices.map(v => v.id), fps: Math.round(E.stats.fps), scale: E.stats.scale, ended }); window.__go = go;
 open();
