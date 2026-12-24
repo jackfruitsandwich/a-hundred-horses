@@ -24,8 +24,6 @@ export const LINES = [
 
   { cue: 'yellow', t: [2, 16], ink: 'dark', text: 'The horse is named Hopper, after a woman who took her doctorate in mathematics and then crossed over.', L: [-.69, .215, .74, 'left'], P: [.035, .105, .235, 'left'] },
   { cue: 'yellow', t: ['end-6.5', 'end+3'], ink: 'dark', text: 'You know her by another name.', L: [-.69, .25, .9, 'left'], P: [.0, .165, .265, 'left'] },
-
-  { cue: 'after', t: [5.6, 13], ink: 'chalk', text: 'Nothing was added.\nNothing was taken away.\nEverything only moved.', L: [.235, -.11, .52, 'left'], P: [-.23, .20, .46, 'left'] },
 ];
 
 // The note at the end. These are Jack's words. {name} comes from the link.
